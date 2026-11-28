@@ -13,6 +13,7 @@ namespace nx {
 // ---- logging --------------------------------------------------------------------------------------------------
 
 void log(const char* fmt, ...);
+void flush_log();  // drain asynchronous Windows logging before process shutdown
 [[noreturn]] void fatal(const char* fmt, ...);
 extern bool g_trace;  // verbose tracing (NX_TRACE=1)
 

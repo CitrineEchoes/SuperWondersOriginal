@@ -96,7 +96,8 @@ void start_thread(ThreadFn fn, void* arg, size_t stack_size) {
 void exit_thread() { ExitThread(0); }
 void exit_process(int code) {
     nx::nvn::flush_pipeline_cache();
-    std::fflush(stderr);  // log_line buffers redirected stderr to avoid periodic render-thread stalls.
+    nx::flush_log();
+    std::fflush(nullptr);
     ExitProcess(UINT(code));
 }
 void sleep_ns(int64_t ns) {
@@ -1365,6 +1366,8 @@ static LRESULT CALLBACK wndproc(HWND h, UINT msg, WPARAM w, LPARAM l) {
         case WM_CLOSE:
             log("window closed");
             nx::nvn::flush_pipeline_cache();
+            nx::flush_log();
+            std::fflush(nullptr);
             ExitProcess(0);
         case WM_KEYDOWN:
             if (!overlay::capturing_key()) {

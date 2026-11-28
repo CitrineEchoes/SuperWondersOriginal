@@ -24,6 +24,7 @@
 #include "nvn_pipeline_async.h"
 #include "nvn_ultrawide.h"
 #include "platform.h"
+#include "nvn_cpu_profile.h"
 #include "shadow_coord_debug_spv.h"
 
 namespace nx::nvn {
@@ -510,8 +511,16 @@ const ProgramLayout& program_layout(const std::vector<const ShaderInfo*>& stages
     static std::map<std::vector<const ShaderInfo*>, ProgramLayout> cache;
     static const std::pair<const std::vector<const ShaderInfo*>, ProgramLayout>* last = nullptr;  // entries stay
     if (last && last->first == stages) return last->second;  // runs of draws use one program
+    // Alternating programs are common across passes. Keep a small front cache so those draws
+    // don't walk the layout tree; compare the complete key to handle hash collisions.
+    static decltype(last) recent[64]{};
+    size_t hash = stages.size();
+    for (const ShaderInfo* stage : stages)
+        hash = (hash * 31) ^ (reinterpret_cast<uintptr_t>(stage) >> 4);
+    auto& slot = recent[hash & 63];
+    if (slot && slot->first == stages) return (last = slot)->second;
     auto it = cache.find(stages);
-    if (it != cache.end()) return (last = &*it)->second;
+    if (it != cache.end()) return (last = slot = &*it)->second;
     std::map<uint32_t, VkDescriptorSetLayoutBinding> sets[4];
     for (const ShaderInfo* s : stages)
         for (const DescriptorBinding& b : s->refl.bindings) {
@@ -560,7 +569,7 @@ const ProgramLayout& program_layout(const std::vector<const ShaderInfo*>& stages
     ci.setLayoutCount = 4;
     ci.pSetLayouts = pl.sets;
     p_vkCreatePipelineLayout(vk_device(), &ci, nullptr, &pl.layout);
-    return cache[stages] = pl;
+    return (last = slot = &*cache.emplace(stages, pl).first)->second;
 }
 
 // ---- graphics pipelines ---------------------------------------------------------------------------------------------
@@ -1076,6 +1085,7 @@ void gpl_log() {
 }
 
 VkPipeline graphics_pipeline(const PipelineKey& draw_key, const ProgramLayout& layout, bool may_skip) {
+    cpu_profile::Scope cpu_phase(cpu_profile::Pipeline);
     if (!draw_key.vs || draw_key.vs->hash.size() != 16 || (draw_key.fs && draw_key.fs->hash.size() != 16))
         return VK_NULL_HANDLE;
     // GPL dynamic mode: the state the draw sets on the command buffer is not part of the pipeline.

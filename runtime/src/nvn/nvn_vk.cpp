@@ -25,6 +25,8 @@
 #include "nvn_pipeline.h"
 #include "nvn_shader_prepare.h"
 #include "platform.h"
+#include "nvn_cpu_profile.h"
+#include "frametrace.h"
 
 #include <nx/game.h>
 
@@ -695,6 +697,7 @@ void log_timing(uint64_t frames) {
         ms(t.fence_ns), ms(t.submit_ns > known ? t.submit_ns - known : 0), ms(t.present_ns),
         double(t.upload_bytes) / 1e6 / double(frames));
     frame_log(frames);
+    cpu_profile::report(frames);
     creation_log(frames);  // pipelines and ASTC decodes of the window; saves the pipeline cache now and then
     g_timing = {};
 }
@@ -758,8 +761,12 @@ void gpu_submit(const std::vector<std::shared_ptr<CmdList>>& lists, std::shared_
     draw_end_rendering(g_cb);
     const FrameTimes f1 = frame_times();  // the first part's submit and ring waits are not replay time
     g_timing.submits++;
-    g_timing.replay_ns += plat::monotonic_ns() - t0 - (f1.encode_ns - f0.encode_ns) - (f1.fence_ns - f0.fence_ns);
-    g_timing.upload_bytes += async ? frame_upload_used() : g_upload_used;
+    const uint64_t replay_ns = plat::monotonic_ns() - t0 - (f1.encode_ns - f0.encode_ns) - (f1.fence_ns - f0.fence_ns);
+    const uint64_t upload_bytes = async ? frame_upload_used() : g_upload_used;
+    g_timing.replay_ns += replay_ns;
+    g_timing.upload_bytes += upload_bytes;
+    ft::add(ft::kReplayNs, replay_ns);
+    ft::add(ft::kUploadBytes, upload_bytes);
     gpu_profile_mark(g_cb, "end");
     if (async)  // the profile, zero-draw queries and snapshots read this submit's results right below: waited for
         frame_submit(VK_NULL_HANDLE, VK_NULL_HANDLE, draw_take_write_backs(),
@@ -980,7 +987,9 @@ void gpu_present(uint64_t texture, const int32_t* crop) {
     if (!g_swapchain && !make_swapchain()) return;
     uint32_t index = 0;
     VkSemaphore acquired = async_gpu() ? frame_acquire_semaphore() : g_acquired;
+    const uint64_t acquire_start = ft::enabled() ? plat::monotonic_ns() : 0;
     VkResult r = p_vkAcquireNextImageKHR(g_device, g_swapchain, UINT64_MAX, acquired, VK_NULL_HANDLE, &index);
+    const uint64_t acquire_ns = acquire_start ? plat::monotonic_ns() - acquire_start : 0;
     if (r == VK_ERROR_OUT_OF_DATE_KHR) {
         make_swapchain();
         return;
@@ -1082,7 +1091,13 @@ void gpu_present(uint64_t texture, const int32_t* crop) {
     pi.swapchainCount = 1;
     pi.pSwapchains = &g_swapchain;
     pi.pImageIndices = &index;
+    const uint64_t present_start = ft::enabled() ? plat::monotonic_ns() : 0;
     r = p_vkQueuePresentKHR(g_queue, &pi);
+    if ((r == VK_SUCCESS || r == VK_SUBOPTIMAL_KHR) && present_start) {
+        const uint64_t present_ns = plat::monotonic_ns() - present_start;
+        const auto& times = frame_times();
+        ft::host_present(acquire_ns, present_ns, times.encode_ns, times.fence_ns);
+    }
     plat::frame_presented();  // cores, CPU time, present intervals (frame_stats.cpp)
     // SUBOPTIMAL re-makes the swapchain only when the surface size changed: Android returns it for every present when
     // the swapchain's transform is not the display's (a Galaxy S23 did for Hades), a rebuild per frame.

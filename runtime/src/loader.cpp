@@ -2,6 +2,8 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
+#include <condition_variable>
+#include <deque>
 #include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
@@ -9,6 +11,7 @@
 #include <fstream>
 #include <mutex>
 #include <string>
+#include <thread>
 #include <unordered_map>
 #include <vector>
 
@@ -49,12 +52,7 @@ thread_local const char* t_missing_name = nullptr;
 
 // ---- logging --------------------------------------------------------------------------------------------------
 
-void log(const char* fmt, ...) {
-    char buf[2048];
-    va_list ap;
-    va_start(ap, fmt);
-    vsnprintf(buf, sizeof buf, fmt, ap);
-    va_end(ap);
+static void write_log_line(const char* buf) {
     std::lock_guard lk(g_log_lock);
     if (!g_log_file) {
         const char* path = std::getenv("NX_LOG");
@@ -75,11 +73,86 @@ void log(const char* fmt, ...) {
         g_log_file = plat::fopen_utf8(file, "w");
     }
     plat::log_line(buf);
-    ft::add(ft::kLogLines);  // the frame trace's log position (frametrace.h)
     if (g_log_file) {
         std::fprintf(g_log_file, "%s\n", buf);
         std::fflush(g_log_file);
     }
+}
+
+namespace {
+#ifdef _WIN32
+// Console writes and flushing nx.log can take several milliseconds on Windows. Keep
+// their ordering, but do the I/O away from the replay and game threads.
+struct LogWriter {
+    std::mutex lock;
+    std::condition_variable ready, idle;
+    std::deque<std::string> lines;
+    bool busy = false;
+    LogWriter() {
+        std::thread([this] {
+            plat::set_thread_low_priority();
+            for (;;) {
+                std::string line;
+                {
+                    std::unique_lock lk(lock);
+                    ready.wait(lk, [&] { return !lines.empty(); });
+                    line = std::move(lines.front());
+                    lines.pop_front();
+                    busy = true;
+                }
+                write_log_line(line.c_str());
+                {
+                    std::lock_guard lk(lock);
+                    busy = false;
+                    if (lines.empty()) idle.notify_all();
+                }
+            }
+        }).detach();
+    }
+};
+std::atomic<LogWriter*> g_log_writer{nullptr};
+LogWriter& log_writer() {
+    static auto* writer = [] {
+        auto* result = new LogWriter;  // lives until process exit, like the replay worker
+        std::atexit(flush_log);
+        return result;
+    }();
+    g_log_writer.store(writer, std::memory_order_release);
+    return *writer;
+}
+#endif
+}  // namespace
+
+void flush_log() {
+#ifdef _WIN32
+    if (auto* writer = g_log_writer.load(std::memory_order_acquire)) {
+        std::unique_lock lk(writer->lock);
+        writer->idle.wait(lk, [&] { return writer->lines.empty() && !writer->busy; });
+    }
+#endif
+}
+
+void log(const char* fmt, ...) {
+    char buf[2048];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(buf, sizeof buf, fmt, ap);
+    va_end(ap);
+#ifdef _WIN32
+    static const bool synchronous = std::getenv("NX_SYNC_LOG") != nullptr;
+    if (!synchronous) {
+        auto& writer = log_writer();
+        {
+            std::lock_guard lk(writer.lock);
+            writer.lines.emplace_back(buf);
+            ft::add(ft::kLogLines);
+        }
+        writer.ready.notify_one();
+        return;
+    }
+#endif
+    ft::add(ft::kLogLines);
+    write_log_line(buf);
 }
 
 void fatal(const char* fmt, ...) {

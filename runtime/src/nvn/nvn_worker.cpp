@@ -5,6 +5,7 @@
 // thread replays in order; the game only waits where NVN makes it wait: nvnSyncWait on a fenced sync, nvnQueueFinish,
 // memory pool invalidation and finalization, and a present queue at most two presents deep.
 #include <condition_variable>
+#include <atomic>
 #include <cstdlib>
 #include <deque>
 #include <functional>
@@ -21,7 +22,8 @@ namespace {
 std::mutex g_lock;
 std::condition_variable g_cv, g_done_cv;
 std::deque<std::pair<uint64_t, std::function<void()>>> g_jobs;
-uint64_t g_enqueued = 0, g_done = 0;
+uint64_t g_enqueued = 0;
+std::atomic<uint64_t> g_done{0};
 bool g_started = false;
 
 bool enabled() {
@@ -47,7 +49,7 @@ void run() {
         job.second();
         {
             std::lock_guard lk(g_lock);
-            g_done = job.first;
+            g_done.store(job.first, std::memory_order_release);
         }
         g_done_cv.notify_all();
     }
@@ -75,9 +77,10 @@ uint64_t worker_run(std::function<void()> job) {
 }
 
 void worker_wait(uint64_t serial) {
-    if (!serial) return;
+    // Completed jobs need no mutex. Acquire publishes all writes made by their replay.
+    if (!serial || g_done.load(std::memory_order_acquire) >= serial) return;
     std::unique_lock lk(g_lock);
-    g_done_cv.wait(lk, [&] { return g_done >= serial; });
+    g_done_cv.wait(lk, [&] { return g_done.load(std::memory_order_acquire) >= serial; });
 }
 
 uint64_t worker_last() {

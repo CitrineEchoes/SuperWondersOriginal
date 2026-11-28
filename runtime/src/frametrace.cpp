@@ -136,7 +136,7 @@ uint64_t host_present(uint64_t acquire_ns, uint64_t queue_present_ns, uint64_t e
                  (unsigned long long)(last_t ? minor - last_minor : 0), (unsigned long long)(last_t ? major - last_major : 0),
                  (unsigned long long)now[kLogLines]);
     const uint64_t row = frame;
-    if (++frame % 600 == 0) std::fflush(f);
+    if (++frame == 1 || frame % 600 == 0) std::fflush(f);
     for (int k = 0; k < kCount; k++) last[k] = now[k];
     last_t = t, last_cpu = cpu, last_encode = encode_total_ns, last_fence = fence_total_ns;
     last_minor = minor, last_major = major;

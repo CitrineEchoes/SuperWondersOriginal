@@ -3,6 +3,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <memory_resource>
 #include <unordered_map>
 
 #include "nvn_draw_state.h"
@@ -17,7 +18,10 @@ namespace {
 // course frame calls hundreds of lists, each looked up twice (the dispatch count, then the replay). The first lookup
 // of a handle in a submit is kept for the rest of it: a list re-recorded meanwhile on the game's recording thread
 // is not mixed into a submit already being replayed. NX_CALL_TABLE=0: every call looks up.
-std::unordered_map<uint64_t, std::shared_ptr<CmdList>> g_called;
+// Keep node storage between submits. clear() must still release every shared_ptr so that a
+// re-recorded list is looked up afresh, but allocating hundreds of nodes again is unnecessary.
+std::pmr::unsynchronized_pool_resource g_called_storage;
+std::pmr::unordered_map<uint64_t, std::shared_ptr<CmdList>> g_called{&g_called_storage};
 }  // namespace
 
 void submit_lists_reset() { g_called.clear(); }

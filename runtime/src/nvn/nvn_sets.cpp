@@ -13,6 +13,7 @@
 #include "nvn_ultrawide.h"
 #include "nvn_vk.h"  // hdr_grading
 #include "platform.h"
+#include "nvn_cpu_profile.h"
 
 namespace nx::nvn::replay {
 
@@ -210,6 +211,9 @@ constexpr size_t kBlocks = 512;  // 4K render_scale creates many distinct render
 std::vector<std::unique_ptr<SupportBlock>> g_support;
 std::vector<std::unique_ptr<ConstantsBlock>> g_constants;
 size_t g_support_used = 0, g_constants_used = 0;
+// Index into the reusable blocks: zero means empty, otherwise block index + 1.
+// At most 512 entries in 1024 slots guarantees a terminating empty probe.
+std::array<uint16_t, 1024> g_support_index{}, g_constants_index{};
 
 uint64_t hash_bytes64(const void* data, size_t bytes, uint64_t seed = 0xCBF29CE484222325ull) {
     const auto* w = static_cast<const uint64_t*>(data);
@@ -223,16 +227,18 @@ uint64_t hash_bytes64(const void* data, size_t bytes, uint64_t seed = 0xCBF29CE4
 
 const SupportBuffer* support_block(const SupportBuffer& key) {
     const uint64_t h = hash_bytes64(&key, sizeof key);
-    for (size_t k = 0; k < g_support_used; k++) {
-        if (g_support[k]->hash != h) continue;
-        const SupportBuffer& sb = g_support[k]->sb;
-        if (std::memcmp(&sb, &key, sizeof key) == 0) return &sb;
+    size_t slot = (h ^ (h >> 32)) & 1023;
+    while (uint16_t entry = g_support_index[slot]) {
+        const SupportBlock& block = *g_support[entry - 1];
+        if (block.hash == h && std::memcmp(&block.sb, &key, sizeof key) == 0) return &block.sb;
+        slot = (slot + 1) & 1023;
     }
     if (g_support_used == kBlocks) return nullptr;
     if (g_support_used == g_support.size()) g_support.push_back(std::make_unique<SupportBlock>());
     SupportBlock& b = *g_support[g_support_used++];
     b.hash = h;
     b.sb = key;
+    g_support_index[slot] = uint16_t(g_support_used);
     return &b.sb;
 }
 
@@ -241,10 +247,13 @@ const uint8_t* constants_block(ShaderStage stage, int st) {
     int hw = stage == ShaderStage::Fragment ? 4 : 0;
     const Range* key = g_state.storage[st];
     const uint64_t h = hash_bytes64(key, sizeof(Range) * 16, uint64_t(hw) + 0x9E3779B97F4A7C15ull);
-    for (size_t k = 0; k < g_constants_used; k++)
-        if (g_constants[k]->hash == h && g_constants[k]->hw == hw &&
-            std::memcmp(g_constants[k]->storage, key, sizeof g_constants[k]->storage) == 0)
-            return g_constants[k]->bytes.data();
+    size_t slot = (h ^ (h >> 32)) & 1023;
+    while (uint16_t entry = g_constants_index[slot]) {
+        const ConstantsBlock& block = *g_constants[entry - 1];
+        if (block.hash == h && block.hw == hw &&
+            std::memcmp(block.storage, key, sizeof block.storage) == 0) return block.bytes.data();
+        slot = (slot + 1) & 1023;
+    }
     if (g_constants_used == kBlocks) return nullptr;
     if (g_constants_used == g_constants.size()) g_constants.push_back(std::make_unique<ConstantsBlock>());
     ConstantsBlock& b = *g_constants[g_constants_used++];
@@ -252,6 +261,7 @@ const uint8_t* constants_block(ShaderStage stage, int st) {
     b.hw = hw;
     std::memcpy(b.storage, key, sizeof b.storage);
     b.bytes = driver_constants(stage, st);
+    g_constants_index[slot] = uint16_t(g_constants_used);
     return b.bytes.data();
 }
 
@@ -410,6 +420,7 @@ void texture_for(uint64_t handle, uint64_t& texture, SamplerInfo& sampler, ViewI
 // declares anything in (usually two of the four) are neither allocated nor bound.
 void build_sets(VkCommandBuffer cb, const std::vector<const ShaderInfo*>& shaders, const ProgramLayout& layout,
                 float target_scale) {
+    cpu_profile::Scope cpu_phase(cpu_profile::Descriptors);
     Descriptors& d = g_sets;
     if (draw_slow(kSlowScratch))
         d = Descriptors{};
@@ -714,6 +725,7 @@ void bind_sets(VkCommandBuffer cb, VkPipelineBindPoint point, const ProgramLayou
 // Texture bindings of a program's stages and their handles, into g_textures. kNeedBreak: one needs a transfer or a
 // layout change (so no render pass may be open while the sets are built); kSampledPending: one has a pending clear.
 uint32_t gather_textures(const std::vector<const ShaderInfo*>& shaders) {
+    cpu_profile::Scope cpu_phase(cpu_profile::Textures);
     DrawTextures& t = g_textures;
     if (draw_slow(kSlowScratch))
         t = DrawTextures{};
@@ -823,6 +835,8 @@ void sets_begin_submit() {
     g_bound_desc = BoundDesc{};
     g_set_generation++, g_set_used = 0, g_set_arena.clear();
     g_support_used = g_constants_used = 0;
+    g_support_index.fill(0);
+    g_constants_index.fill(0);
 }
 
 void sets_log() {
