@@ -373,6 +373,8 @@ static std::mutex g_pc_settings_io_mutex;
 static std::array<std::atomic<int>, 4> g_player_devices{};
 static std::atomic<bool> g_keyboard_separate{false};
 static std::atomic<bool> g_mouse_gyro{false};
+static std::atomic<int> g_mouse_gyro_dx{0}, g_mouse_gyro_dy{0}, g_mouse_shake_mag{0};
+static std::atomic<bool> g_mouse_gyro_has_pos{false};
 static std::atomic<int> g_button_icons{0};
 static std::array<std::atomic<int>, 4> g_pad_left_deadzone{{{16}, {16}, {16}, {16}}};
 static std::array<std::atomic<int>, 4> g_pad_right_deadzone{{{16}, {16}, {16}, {16}}};
@@ -1664,8 +1666,6 @@ static std::mutex g_gamepad_lock;
 static std::array<SDL_Gamepad*, kMaxDevices> g_gamepads{};
 static uint64_t g_last_scan_ms = 0;
 static std::array<std::atomic<uint64_t>, 4> g_pending_rumble{};
-static std::atomic<int> g_mouse_gyro_dx{0}, g_mouse_gyro_dy{0}, g_mouse_shake_mag{0};
-static std::atomic<bool> g_mouse_gyro_has_pos{false};
 struct PlayerInputs {
     std::array<PadState, 4> players{};
     std::array<SixAxisState, 4> sixaxis{};
