@@ -42,6 +42,7 @@ struct Settings {
     std::array<uint32_t, 4> pad_custom_mask{};
     std::array<int, 4> pad_presets{{1, 1, 1, 1}};
     bool keyboard_separate = false;  // keyboard is player 1 and controllers start at player 2
+    bool mouse_gyro = false;         // shake mouse to trigger SixAxis motion (hides cursor in-game)
     int controller_preset = 1;  // 1 Nintendo positions (the default, as on the Switch: A on the right), 0 Xbox / DualSense
     int button_icons = 0;       // 0 Auto, 1 Nintendo, 2 Xbox, 3 PlayStation (applies after a restart)
     bool muted = false, mute_in_background = false, pause_in_background = false, ignore_pad_in_background = false, fullscreen = false, always_on_top = false;

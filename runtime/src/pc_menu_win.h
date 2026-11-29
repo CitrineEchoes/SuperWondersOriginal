@@ -50,6 +50,7 @@ struct PcMenuState {
     std::array<uint32_t, 4> pad_custom_mask{};
     std::array<int, 4> pad_presets{{0, 0, 0, 0}};
     bool keyboard_separate = false;
+    bool mouse_gyro = false;
     int controller_preset = 0;  // Xbox / DualSense, Nintendo
     int button_icons = 0;       // 0 Auto, 1 Nintendo, 2 Xbox, 3 PlayStation
     bool muted = false;

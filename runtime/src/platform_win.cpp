@@ -372,6 +372,7 @@ static PcMenuState g_latest_pc_settings;
 static std::mutex g_pc_settings_io_mutex;
 static std::array<std::atomic<int>, 4> g_player_devices{};
 static std::atomic<bool> g_keyboard_separate{false};
+static std::atomic<bool> g_mouse_gyro{false};
 static std::atomic<int> g_button_icons{0};
 static std::array<std::atomic<int>, 4> g_pad_left_deadzone{{{16}, {16}, {16}, {16}}};
 static std::array<std::atomic<int>, 4> g_pad_right_deadzone{{{16}, {16}, {16}, {16}}};
@@ -408,6 +409,7 @@ static overlay::Settings to_overlay(const PcMenuState& s) {
     o.language = s.language, o.theme = s.theme, o.game_language = s.game_language, o.memory_limit_gb = s.memory_limit_gb;
     o.player_devices = s.player_devices, o.pad_bindings = s.pad_bindings, o.pad_custom_mask = s.pad_custom_mask, o.pad_presets = s.pad_presets;
     o.keyboard_separate = s.keyboard_separate;
+    o.mouse_gyro = s.mouse_gyro;
     o.controller_preset = s.controller_preset, o.button_icons = s.button_icons, o.muted = s.muted,
         o.mute_in_background = s.mute_in_background, o.pause_in_background = s.pause_in_background,
         o.ignore_pad_in_background = s.ignore_pad_in_background, o.fullscreen = s.fullscreen;
@@ -439,6 +441,7 @@ static PcMenuState from_overlay(const overlay::Settings& o) {
     s.language = o.language, s.theme = o.theme, s.game_language = o.game_language, s.memory_limit_gb = o.memory_limit_gb;
     s.player_devices = o.player_devices, s.pad_bindings = o.pad_bindings, s.pad_custom_mask = o.pad_custom_mask, s.pad_presets = o.pad_presets;
     s.keyboard_separate = o.keyboard_separate;
+    s.mouse_gyro = o.mouse_gyro;
     s.controller_preset = o.controller_preset, s.button_icons = o.button_icons, s.muted = o.muted,
         s.mute_in_background = o.mute_in_background, s.pause_in_background = o.pause_in_background,
         s.ignore_pad_in_background = o.ignore_pad_in_background, s.fullscreen = o.fullscreen;
@@ -545,6 +548,7 @@ static void apply_metrics_settings(const PcMenuState& state) {
 
 static void apply_input_bindings(const PcMenuState& state) {
     g_keyboard_separate.store(state.keyboard_separate);
+    g_mouse_gyro.store(state.mouse_gyro, std::memory_order_relaxed);
     g_button_icons.store(std::clamp(state.button_icons, 0, 3));
     for (size_t slot = 0; slot < 4; ++slot) {
         g_pad_left_deadzone[slot].store(std::clamp(state.pad_left_deadzones[slot], 0, 34), std::memory_order_relaxed);
@@ -617,7 +621,7 @@ static void write_pc_settings_file(const std::filesystem::path& path, const PcMe
          << "\nhdr_contrast=" << s.hdr_contrast << "\nhdr_shadows=" << s.hdr_shadows
          << "\nhdr_saturation=" << s.hdr_saturation
          << "\nhdr_highlight_saturation=" << s.hdr_highlight_saturation << '\n';
-    file << "keyboard_separate=" << s.keyboard_separate << '\n';
+    file << "keyboard_separate=" << s.keyboard_separate << "\nmouse_gyro=" << s.mouse_gyro << '\n';
     for (size_t slot = 0; slot < 4; ++slot) {
         file << "player_device_" << slot << '=' << s.player_devices[slot] << '\n';
         file << "pad_deadzone_l_" << slot << '=' << std::clamp(s.pad_left_deadzones[slot], 0, 34) << '\n';
@@ -689,6 +693,7 @@ static bool parse_pc_settings_file(const std::filesystem::path& ini_path, PcMenu
         else if (std::sscanf(line.c_str(), "low_vram_profile=%d", &value) == 1) state.low_vram_profile = value != 0;
         else if (std::sscanf(line.c_str(), "discord_rpc=%d", &value) == 1) state.discord_rpc = value != 0;
         else if (std::sscanf(line.c_str(), "keyboard_separate=%d", &value) == 1) state.keyboard_separate = value != 0;
+        else if (std::sscanf(line.c_str(), "mouse_gyro=%d", &value) == 1) state.mouse_gyro = value != 0;
         else if (std::sscanf(line.c_str(), "controller_preset=%d", &value) == 1) {
             state.controller_preset = std::clamp(value, 0, 1);
             state.pad_presets[0] = state.controller_preset;
@@ -1304,7 +1309,15 @@ static LRESULT CALLBACK wndproc(HWND h, UINT msg, WPARAM w, LPARAM l) {
     }
     // The launcher is shown as an overlay screen while the F1 settings menu is closed. Mouse input still belongs
     // to that screen; checking is_open() here dropped every click until the in-game menu had been opened.
+    const bool mouse_gyro_active = g_mouse_gyro.load(std::memory_order_relaxed) &&
+                                   g_window_focused.load(std::memory_order_relaxed) &&
+                                   !overlay::is_open() && !overlay::wants_mouse() && !pc_menu_open();
+    if (msg == WM_SETCURSOR && LOWORD(l) == HTCLIENT && mouse_gyro_active) {
+        SetCursor(nullptr);
+        return TRUE;
+    }
     if (overlay::enabled() && overlay::wants_mouse()) {
+        ClipCursor(nullptr);
         g_mouse_gyro_has_pos.store(false, std::memory_order_relaxed);
         switch (msg) {
             case WM_MOUSEMOVE:
@@ -1320,16 +1333,36 @@ static LRESULT CALLBACK wndproc(HWND h, UINT msg, WPARAM w, LPARAM l) {
                 overlay::mouse_wheel(float(GET_WHEEL_DELTA_WPARAM(w)) / float(WHEEL_DELTA));
                 return 0;
         }
-    } else if (msg == WM_MOUSEMOVE && !pc_menu_open()) {
+    } else if (msg == WM_MOUSEMOVE && mouse_gyro_active) {
+        RECT cr{};
+        if (GetClientRect(h, &cr)) {
+            POINT tl{cr.left, cr.top}, br{cr.right, cr.bottom};
+            ClientToScreen(h, &tl);
+            ClientToScreen(h, &br);
+            RECT clip{tl.x, tl.y, br.x, br.y};
+            ClipCursor(&clip);
+        }
         static int s_last_x = 0, s_last_y = 0;
         const int mx = GET_X_LPARAM(l), my = GET_Y_LPARAM(l);
+        const int cx = (cr.right - cr.left) / 2, cy = (cr.bottom - cr.top) / 2;
         if (g_mouse_gyro_has_pos.exchange(true, std::memory_order_relaxed)) {
-            g_mouse_gyro_dx.fetch_add(mx - s_last_x, std::memory_order_relaxed);
-            g_mouse_gyro_dy.fetch_add(my - s_last_y, std::memory_order_relaxed);
+            const int dx = mx - s_last_x, dy = my - s_last_y;
+            g_mouse_gyro_dx.fetch_add(dx, std::memory_order_relaxed);
+            g_mouse_gyro_dy.fetch_add(dy, std::memory_order_relaxed);
+            g_mouse_shake_mag.fetch_add(std::abs(dx) + std::abs(dy), std::memory_order_relaxed);
         }
-        s_last_x = mx;
-        s_last_y = my;
-    } else if (msg == WM_KILLFOCUS || pc_menu_open()) {
+        if (cx > 0 && cy > 0 && (std::abs(mx - cx) > 40 || std::abs(my - cy) > 40)) {
+            POINT pt{cx, cy};
+            ClientToScreen(h, &pt);
+            SetCursorPos(pt.x, pt.y);
+            s_last_x = cx;
+            s_last_y = cy;
+        } else {
+            s_last_x = mx;
+            s_last_y = my;
+        }
+    } else if (msg == WM_KILLFOCUS || pc_menu_open() || !mouse_gyro_active) {
+        if (msg == WM_KILLFOCUS || pc_menu_open()) ClipCursor(nullptr);
         g_mouse_gyro_has_pos.store(false, std::memory_order_relaxed);
     }
     if (overlay::enabled() && overlay::wants_mouse()) {
@@ -1631,7 +1664,7 @@ static std::mutex g_gamepad_lock;
 static std::array<SDL_Gamepad*, kMaxDevices> g_gamepads{};
 static uint64_t g_last_scan_ms = 0;
 static std::array<std::atomic<uint64_t>, 4> g_pending_rumble{};
-static std::atomic<int> g_mouse_gyro_dx{0}, g_mouse_gyro_dy{0};
+static std::atomic<int> g_mouse_gyro_dx{0}, g_mouse_gyro_dy{0}, g_mouse_shake_mag{0};
 static std::atomic<bool> g_mouse_gyro_has_pos{false};
 struct PlayerInputs {
     std::array<PadState, 4> players{};
@@ -2229,17 +2262,51 @@ bool read_sixaxis(unsigned player, SixAxisState& out) {
     out = {};
     if (player >= 4 || pc_menu_open()) return false;
     out = sample_players().sixaxis[player];
-    if (player == 0 && !overlay::is_open() && !overlay::wants_mouse()) {
-        const int dx = g_mouse_gyro_dx.exchange(0, std::memory_order_relaxed);
-        const int dy = g_mouse_gyro_dy.exchange(0, std::memory_order_relaxed);
-        if (std::abs(dx) + std::abs(dy) >= 8) {
-            constexpr float kMouseGyroScale = 0.015f;
-            constexpr float kMouseAccelScale = 0.04f;
-            out.gyro[2] -= float(dx) * kMouseGyroScale;
-            out.gyro[0] -= float(dy) * kMouseGyroScale;
-            out.accel[0] += std::clamp(float(dx) * kMouseAccelScale, -2.5f, 2.5f);
-            out.accel[1] += std::clamp(float(dy) * kMouseAccelScale, -2.5f, 2.5f);
-            out.connected = true;
+    if (player == 0 && g_mouse_gyro.load(std::memory_order_relaxed) && !overlay::is_open() && !overlay::wants_mouse()) {
+        out.connected = true;
+        g_mouse_gyro_dx.exchange(0, std::memory_order_relaxed);
+        g_mouse_gyro_dy.exchange(0, std::memory_order_relaxed);
+        const int mag = g_mouse_shake_mag.exchange(0, std::memory_order_relaxed);
+        static uint64_t s_shake_start_ns = 0;
+        static uint64_t s_shake_until_ns = 0;
+        static uint64_t s_last_mag_ns = 0;
+        static int s_accum_mag = 0;
+        const uint64_t now = monotonic_ns();
+        if (now < s_shake_until_ns + 120'000'000ull) {
+            s_accum_mag = 0;
+        } else {
+            if (now - s_last_mag_ns > 45'000'000ull) s_accum_mag = 0;
+            if (mag > 0) {
+                s_accum_mag += mag;
+                s_last_mag_ns = now;
+            }
+            if (s_accum_mag >= 65) {
+                s_accum_mag = 0;
+                s_shake_start_ns = now;
+                s_shake_until_ns = now + 250'000'000ull;
+            }
+        }
+        if (now < s_shake_until_ns) {
+            // Replay a captured 250 ms real-controller shake curve (25 ms steps).
+            static constexpr float kAccel[10][3] = {
+                {-0.20f, 0.14f, 1.60f}, {0.05f, 0.59f, 4.00f}, {-0.27f, -0.01f, 4.00f},
+                {0.10f, 4.00f, -0.29f}, {0.08f, 3.88f, -3.99f}, {-0.01f, 1.23f, -1.26f},
+                {-0.08f, 0.56f, 2.53f}, {0.28f, -0.31f, 4.00f}, {0.32f, -0.41f, 4.00f},
+                {-0.48f, 0.18f, -3.99f},
+            };
+            static constexpr float kGyro[10][3] = {
+                {0.00f, 0.01f, -0.01f}, {-1.29f, 0.15f, -0.24f}, {-2.86f, 0.30f, -0.19f},
+                {-4.48f, -0.16f, -0.04f}, {0.20f, -0.03f, -0.13f}, {2.86f, -0.11f, -0.26f},
+                {2.41f, 0.07f, -0.26f}, {0.74f, 0.09f, -0.17f}, {-0.99f, -0.04f, 0.06f},
+                {0.22f, -0.12f, 0.05f},
+            };
+            const uint64_t elapsed = now - s_shake_start_ns;
+            const size_t idx = std::min<size_t>(size_t(elapsed / 25'000'000ull), 8);
+            const float t = std::clamp(float(elapsed - idx * 25'000'000ull) / 25'000'000.0f, 0.0f, 1.0f);
+            for (int i = 0; i < 3; ++i) {
+                out.accel[i] = kAccel[idx][i] + (kAccel[idx + 1][i] - kAccel[idx][i]) * t;
+                out.gyro[i] = kGyro[idx][i] + (kGyro[idx + 1][i] - kGyro[idx][i]) * t;
+            }
         }
     }
     return out.connected;

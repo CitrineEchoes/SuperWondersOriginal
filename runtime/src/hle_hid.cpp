@@ -195,6 +195,12 @@ void GetSixAxisSensorHandles(CPU& c) {
     const uint64_t out = c.x[0];
     const int count = int(c.x[1]);
     const uint32_t id = c.x[2] ? ld<uint32_t>(c.x[2]) : 0u;
+    const uint32_t style = uint32_t(c.x[3]);
+    {
+        static std::atomic<bool> logged{false};
+        if (!logged.exchange(true, std::memory_order_relaxed))
+            log("hid: GetSixAxisSensorHandles id=%#x style=%#x count=%d", id, style, count);
+    }
     if (!out || count <= 0) { c.x[0] = 0; return; }
     const uint32_t player = id < 8 ? id : 0u;
     st<uint32_t>(out, player);
@@ -206,12 +212,20 @@ void GetSixAxisSensorStates(CPU& c) {
     const uint64_t out = c.x[0];
     const int count = int(c.x[1]);
     const uint32_t player = c.x[2] ? std::min<uint32_t>(ld<uint32_t>(c.x[2]), 3u) : 0u;
+    {
+        static std::atomic<bool> logged{false};
+        if (!logged.exchange(true, std::memory_order_relaxed))
+            log("hid: GetSixAxisSensorStates player=%u count=%d", player, count);
+    }
     if (!out || count <= 0) { c.x[0] = 0; return; }
 
+    static std::mutex m;
+    static std::array<std::deque<std::array<uint8_t, 0x60>>, 4> histories;
     static std::atomic<int64_t> sample[4]{};
     static uint64_t last_ns[4]{};
     static float quat[4][4] = {{1, 0, 0, 0}, {1, 0, 0, 0}, {1, 0, 0, 0}, {1, 0, 0, 0}};
     static float angle[4][3]{};
+    std::lock_guard lk(m);
     const uint64_t now = monotonic_ns();
     const uint64_t prev = last_ns[player];
     last_ns[player] = now;
@@ -262,7 +276,7 @@ void GetSixAxisSensorStates(CPU& c) {
     }
     quat[player][0] = qw; quat[player][1] = qx; quat[player][2] = qy; quat[player][3] = qz;
 
-    std::memset(reinterpret_cast<void*>(out), 0, 0x60);
+    std::memset(reinterpret_cast<void*>(out), 0, size_t(std::min(count, 16)) * 0x60);
     st<int64_t>(out + 0x00, dt_ns);
     st<int64_t>(out + 0x08, sample[player].fetch_add(1, std::memory_order_relaxed) + 1);
     for (int i = 0; i < 3; ++i) st<float>(out + 0x10 + size_t(i) * 4, sa.accel[i]);
@@ -278,7 +292,15 @@ void GetSixAxisSensorStates(CPU& c) {
     st<float>(out + 0x50, 2.0f * (qy * qz - qw * qx));
     st<float>(out + 0x54, 1.0f - 2.0f * (qx * qx + qy * qy));
     st<uint32_t>(out + 0x58, sa.connected ? 1u : 0u);
-    c.x[0] = 1;
+    auto& history = histories[player];
+    std::array<uint8_t, 0x60> cur;
+    std::memcpy(cur.data(), reinterpret_cast<const void*>(out), cur.size());
+    history.push_front(cur);
+    if (history.size() > 16) history.pop_back();
+    const int written = std::min<int>(count, int(history.size()));
+    for (int k = 1; k < written; ++k)
+        std::memcpy(reinterpret_cast<void*>(out + 0x60ull * k), history[size_t(k)].data(), 0x60);
+    c.x[0] = uint64_t(written);
 }
 
 void zero(CPU& c) { c.x[0] = 0; }

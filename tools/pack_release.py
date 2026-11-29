@@ -345,6 +345,8 @@ def recomplauncher_json(version):
                    help="Controller vibration strength percentage."),
         _rl_toggle("keyboard_separate", "Separate keyboard player", "keyboard_separate", "0", group="Controls",
                    help="Assigns the keyboard to Player 1 and starts controllers at Player 2."),
+        _rl_toggle("mouse_gyro", "Mouse shake (gyro)", "mouse_gyro", "0", group="Controls",
+                   help="Shaking the mouse triggers motion shake and hides the cursor in-game."),
 
         # Language & Interface
         _rl_choice("game_language", "Game language", "game_language", [

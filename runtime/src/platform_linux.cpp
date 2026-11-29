@@ -473,6 +473,7 @@ bool audio_open(AudioDone done, int channels) {
         log("audio: no %d-ch device (%s)", spec.channels, SDL_GetError());
         return false;
     }
+    linux_host::sync_audio_gain();
     SDL_ResumeAudioStreamDevice(g_stream);
     return true;
 }
@@ -631,6 +632,9 @@ int main() {
             const bool wanted = nx::overlay::enabled() && nx::overlay::wants_mouse();
             if (wanted && !SDL_TextInputActive(g_window)) SDL_StartTextInput(g_window);
             else if (!wanted && SDL_TextInputActive(g_window)) SDL_StopTextInput(g_window);
+            const bool rel_mouse = nx::plat::linux_host::mouse_gyro_capture();
+            if (SDL_GetWindowRelativeMouseMode(g_window) != rel_mouse)
+                SDL_SetWindowRelativeMouseMode(g_window, rel_mouse);
         }
         SDL_Event e;
         while (SDL_PollEvent(&e)) {

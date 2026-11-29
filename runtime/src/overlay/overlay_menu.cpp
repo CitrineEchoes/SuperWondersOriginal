@@ -1511,6 +1511,25 @@ void controls(MenuContext& c, const Labels& l) {
     const char* icon_styles[] = {t.automatic, "Nintendo", "Xbox", "PlayStation"};
     if (rows::choice(t.icons, &s.button_icons, icon_styles, 4, kDefaults.button_icons, t.icons_help))
         settings_changed(true), ui::notify(t.icons_restart);
+    {
+        constexpr const char* kMouseGyroText[13][2] = {
+            {"Mouse shake (gyro)", "Shaking the mouse triggers motion shake (spins) and hides the cursor in-game."},
+            {"Scuoti con il mouse (gyro)", "Scuotere il mouse attiva i controlli di movimento (piroetta) e nasconde il cursore in gioco."},
+            {"Maus-Schütteln (Gyro)", "Durch Schütteln der Maus wird die Bewegungssteuerung ausgelöst und der Mauszeiger im Spiel ausgeblendet."},
+            {"Secouer avec la souris (gyro)", "Secouer la souris déclenche les mouvements (pirouette) et masque le curseur en jeu."},
+            {"Agitar con el ratón (giro)", "Agitar el ratón activa el movimiento (giro) y oculta el cursor en el juego."},
+            {"마우스 모션 (Gyro)", "마우스를 빠르게 움직이면 모션 조작이 작동하고 게임 중 커서가 보이지 않습니다."},
+            {"マウス (Gyro)", "マウスを速く動かすとジャイロが有効になり、ゲーム中のポインタを非表示にします。"},
+            {"هزّ الماوس (جيروسكوب)", "هزّ الماوس يفعّل التحكم بالحركة (الدوران) ويُخفي المؤشر داخل اللعبة."},
+            {"Встряхивание мышью (гиро)", "Встряхивание мыши активирует движение (вращение) и скрывает курсор в игре."},
+            {"Fare sallama (jiroskop)", "Fareyi sallamak hareket kontrolünü (dönüş) tetikler ve oyunda imleci gizler."},
+            {"Muis schudden (gyro)", "De muis schudden activeert bewegingsbesturing (draaien) en verbergt de cursor in-game."},
+            {"Mouse 体感 (Gyro)", "快速移动 Mouse 即可启用体感操作，并在游戏中不显示光标。"},
+            {"Mouse 體感 (Gyro)", "快速移動 Mouse 即可啟用體感操作，並在遊戲中不顯示游標。"},
+        };
+        if (rows::toggle(kMouseGyroText[lang][0], &s.mouse_gyro, kDefaults.mouse_gyro, kMouseGyroText[lang][1]))
+            settings_changed(true);
+    }
     if (rows::integer(kCommon[lang][8], &s.rumble, 0, 100, 10, kDefaults.rumble, "%d%%", translated_desc(desc::rumble, lang))) settings_changed(true);
     {
         constexpr const char* kDeadzoneText[13][4] = {
@@ -1660,6 +1679,7 @@ void controls(MenuContext& c, const Labels& l) {
             s.controller_preset = kDefaults.controller_preset;
             s.pad_presets = kDefaults.pad_presets;
             s.button_icons = kDefaults.button_icons;
+            s.mouse_gyro = kDefaults.mouse_gyro;
             s.rumble = kDefaults.rumble;
             s.pad_left_deadzones = kDefaults.pad_left_deadzones;
             s.pad_right_deadzones = kDefaults.pad_right_deadzones;

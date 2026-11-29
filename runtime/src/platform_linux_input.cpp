@@ -41,6 +41,7 @@ PadState g_pad;
 std::array<PadState, 4> g_players{};
 std::array<bool, 4> g_connected{true, false, false, false};
 std::atomic<bool> g_keyboard_separate{false};
+std::atomic<bool> g_mouse_gyro{false};
 
 // Player settings (overlay/settings.h). Keyboard bindings are SDL scancodes. g_settings_lock guards g_settings; the
 // bindings are copied into atomics for the input sampling.
@@ -51,7 +52,7 @@ std::array<std::array<std::atomic<int>, overlay::kControlCount>, 4> g_pad_bindin
 std::array<std::atomic<int>, 4> g_assignments{};
 std::array<int, 4> g_player_slots{{0, -1, -1, -1}};
 std::array<SixAxisState, 4> g_sixaxis{};
-std::atomic<int> g_mouse_gyro_dx{0}, g_mouse_gyro_dy{0};
+std::atomic<int> g_mouse_gyro_dx{0}, g_mouse_gyro_dy{0}, g_mouse_shake_mag{0};
 std::array<int, 4> g_pad_styles{};
 std::atomic<int> g_button_icons{0};
 std::atomic<int> g_controller_preset{1};
@@ -130,6 +131,7 @@ void apply_settings(const overlay::Settings& s, bool persist) {
         g_pad_right_deadzone[slot] = std::clamp(s.pad_right_deadzones[slot], 0, 34);
     }
     g_keyboard_separate = s.keyboard_separate;
+    g_mouse_gyro = s.mouse_gyro;
     g_button_icons = std::clamp(s.button_icons, 0, 3);
     g_controller_preset = std::clamp(s.controller_preset, 0, 1);
     for (size_t h = 0; h < overlay::kHotkeyCount; ++h)
@@ -270,17 +272,51 @@ bool read_sixaxis(unsigned player, SixAxisState& out) {
         std::lock_guard lk(g_pad_lock);
         out = g_sixaxis[player];
     }
-    if (player == 0 && !overlay::is_open() && !overlay::wants_mouse()) {
-        const int dx = g_mouse_gyro_dx.exchange(0, std::memory_order_relaxed);
-        const int dy = g_mouse_gyro_dy.exchange(0, std::memory_order_relaxed);
-        if (std::abs(dx) + std::abs(dy) >= 8) {
-            constexpr float kMouseGyroScale = 0.015f;
-            constexpr float kMouseAccelScale = 0.04f;
-            out.gyro[2] -= float(dx) * kMouseGyroScale;
-            out.gyro[0] -= float(dy) * kMouseGyroScale;
-            out.accel[0] += std::clamp(float(dx) * kMouseAccelScale, -2.5f, 2.5f);
-            out.accel[1] += std::clamp(float(dy) * kMouseAccelScale, -2.5f, 2.5f);
-            out.connected = true;
+    if (player == 0 && g_mouse_gyro.load(std::memory_order_relaxed) && !overlay::is_open() && !overlay::wants_mouse()) {
+        out.connected = true;
+        g_mouse_gyro_dx.exchange(0, std::memory_order_relaxed);
+        g_mouse_gyro_dy.exchange(0, std::memory_order_relaxed);
+        const int mag = g_mouse_shake_mag.exchange(0, std::memory_order_relaxed);
+        static uint64_t s_shake_start_ns = 0;
+        static uint64_t s_shake_until_ns = 0;
+        static uint64_t s_last_mag_ns = 0;
+        static int s_accum_mag = 0;
+        const uint64_t now = monotonic_ns();
+        if (now < s_shake_until_ns + 120'000'000ull) {
+            s_accum_mag = 0;
+        } else {
+            if (now - s_last_mag_ns > 45'000'000ull) s_accum_mag = 0;
+            if (mag > 0) {
+                s_accum_mag += mag;
+                s_last_mag_ns = now;
+            }
+            if (s_accum_mag >= 65) {
+                s_accum_mag = 0;
+                s_shake_start_ns = now;
+                s_shake_until_ns = now + 250'000'000ull;
+            }
+        }
+        if (now < s_shake_until_ns) {
+            // Replay a captured 250 ms real-controller shake curve (25 ms steps).
+            static constexpr float kAccel[10][3] = {
+                {-0.20f, 0.14f, 1.60f}, {0.05f, 0.59f, 4.00f}, {-0.27f, -0.01f, 4.00f},
+                {0.10f, 4.00f, -0.29f}, {0.08f, 3.88f, -3.99f}, {-0.01f, 1.23f, -1.26f},
+                {-0.08f, 0.56f, 2.53f}, {0.28f, -0.31f, 4.00f}, {0.32f, -0.41f, 4.00f},
+                {-0.48f, 0.18f, -3.99f},
+            };
+            static constexpr float kGyro[10][3] = {
+                {0.00f, 0.01f, -0.01f}, {-1.29f, 0.15f, -0.24f}, {-2.86f, 0.30f, -0.19f},
+                {-4.48f, -0.16f, -0.04f}, {0.20f, -0.03f, -0.13f}, {2.86f, -0.11f, -0.26f},
+                {2.41f, 0.07f, -0.26f}, {0.74f, 0.09f, -0.17f}, {-0.99f, -0.04f, 0.06f},
+                {0.22f, -0.12f, 0.05f},
+            };
+            const uint64_t elapsed = now - s_shake_start_ns;
+            const size_t idx = std::min<size_t>(size_t(elapsed / 25'000'000ull), 8);
+            const float t = std::clamp(float(elapsed - idx * 25'000'000ull) / 25'000'000.0f, 0.0f, 1.0f);
+            for (int i = 0; i < 3; ++i) {
+                out.accel[i] = kAccel[idx][i] + (kAccel[idx + 1][i] - kAccel[idx][i]) * t;
+                out.gyro[i] = kGyro[idx][i] + (kGyro[idx + 1][i] - kGyro[idx][i]) * t;
+            }
         }
     }
     return out.connected;
@@ -492,8 +528,11 @@ bool handle_event(const SDL_Event& e) {
                 float d = SDL_GetWindowPixelDensity(g_window);
                 overlay::mouse_move(e.motion.x * d, e.motion.y * d);
             } else if (g_window_focused.load(std::memory_order_relaxed)) {
-                g_mouse_gyro_dx.fetch_add(int(std::lround(e.motion.xrel)), std::memory_order_relaxed);
-                g_mouse_gyro_dy.fetch_add(int(std::lround(e.motion.yrel)), std::memory_order_relaxed);
+                const int dx = int(std::lround(e.motion.xrel));
+                const int dy = int(std::lround(e.motion.yrel));
+                g_mouse_gyro_dx.fetch_add(dx, std::memory_order_relaxed);
+                g_mouse_gyro_dy.fetch_add(dy, std::memory_order_relaxed);
+                g_mouse_shake_mag.fetch_add(std::abs(dx) + std::abs(dy), std::memory_order_relaxed);
             }
             return true;
         case SDL_EVENT_MOUSE_BUTTON_DOWN:
@@ -692,6 +731,17 @@ void set_window_focused(bool focused) {
     g_window_focused.store(focused, std::memory_order_relaxed);
     std::lock_guard lk(g_settings_lock);
     update_audio_gain(g_settings);
+}
+
+void sync_audio_gain() {
+    std::lock_guard lk(g_settings_lock);
+    update_audio_gain(g_settings);
+}
+
+bool mouse_gyro_capture() {
+    return g_mouse_gyro.load(std::memory_order_relaxed) &&
+           g_window_focused.load(std::memory_order_relaxed) &&
+           !overlay::is_open() && !overlay::wants_mouse();
 }
 
 }  // namespace linux_host

@@ -66,6 +66,7 @@ bool load_settings(const std::string& path, Settings& s) {
         else if (std::sscanf(l, "low_vram_profile=%d", &v) == 1) s.low_vram_profile = v != 0;
         else if (std::sscanf(l, "discord_rpc=%d", &v) == 1) s.discord_rpc = v != 0;
         else if (std::sscanf(l, "keyboard_separate=%d", &v) == 1) s.keyboard_separate = v != 0;
+        else if (std::sscanf(l, "mouse_gyro=%d", &v) == 1) s.mouse_gyro = v != 0;
         else if (std::sscanf(l, "controller_preset=%d", &v) == 1) {
             s.controller_preset = std::clamp(v, 0, 1);
             s.pad_presets[0] = s.controller_preset;
@@ -156,6 +157,7 @@ void save_settings(const std::string& path, const Settings& s) {
       << "\nmemory_limit_gb=" << s.memory_limit_gb << "\nlow_vram_profile=" << s.low_vram_profile
       << "\ndiscord_rpc=" << s.discord_rpc
       << "\nkeyboard_separate=" << s.keyboard_separate
+      << "\nmouse_gyro=" << s.mouse_gyro
       << "\ncontroller_preset=" << s.controller_preset << "\nbutton_icons=" << s.button_icons
       << "\nmetrics_enabled=" << s.metrics_enabled
       << "\nmetric_fps=" << s.metric_fps << "\nmetric_one_percent_low=" << s.metric_one_percent_low
