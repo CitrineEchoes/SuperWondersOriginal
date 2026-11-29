@@ -1093,18 +1093,29 @@ bool draw(VkCommandBuffer cb, const Targets& t, uint32_t mode, bool indexed, con
 
     GpuImage* viewport_image = tt.color_count && tt.colors[0] ? g_pass_images[0] : g_pass_images[8];
     const float scale = viewport_image ? viewport_image->render_scale : 1.0f;
+    // Use the target's actual host-to-logical width ratio so Native 21:9 targets snapped to the display width (e.g.
+    // 3840x1600) don't stop 1 px short of the right edge from float scale * uw_factor() rounding.
+    const double uw_scale_x =
+        (viewport_image && viewport_image->uw)
+            ? (viewport_image->logical_width ? double(viewport_image->width) / double(viewport_image->logical_width)
+                                             : double(scale) * double(uw_factor()))
+            : double(scale);
     VkViewport vp{0, 0, float(g_pass_extent.width), float(g_pass_extent.height), 0, 1};
     if (g_state.has_viewport)
-        vp = {float(g_state.viewport[0]) * scale, float(g_state.viewport[1]) * scale,
-              float(g_state.viewport[2]) * scale, float(g_state.viewport[3]) * scale, g_state.depth_near,
-              g_state.depth_far};
+        vp = {float(double(g_state.viewport[0]) * uw_scale_x), float(double(g_state.viewport[1]) * double(scale)),
+              float(double(g_state.viewport[2]) * uw_scale_x), float(double(g_state.viewport[3]) * double(scale)),
+              g_state.depth_near, g_state.depth_far};
     if (viewport_image && viewport_image->uw && g_state.has_viewport) {
-        vp.x *= uw_factor();
-        vp.width *= uw_factor();
         vp.x += flower_offset * scale;
         if (anchor_hud_left)
             vp.x -= (uw_factor() - 1.0f) * float(g_state.viewport[2]) * scale * 0.5f;
+        if (!flower_offset && !anchor_hud_left && g_state.viewport[0] == 0 &&
+            std::fabs(double(g_pass_extent.width) - double(vp.width)) <= 2.0)
+            vp.width = float(g_pass_extent.width);
     }
+    if (g_state.has_viewport && g_state.viewport[1] == 0 &&
+        std::fabs(double(g_pass_extent.height) - double(vp.height)) <= 2.0)
+        vp.height = float(g_pass_extent.height);
     static const std::string offset_trace = [] { const char* e = std::getenv("NX_UW_OFFSET_TRACE"); return e ? e : ""; }();
     if (!offset_trace.empty()) {
         static unsigned offset_logs = 0;
@@ -1141,16 +1152,20 @@ bool draw(VkCommandBuffer cb, const Targets& t, uint32_t mode, bool indexed, con
             g_state.scissor[0] >= 1100 && g_state.scissor[0] <= 1200 &&
             g_state.scissor[2] >= 500 && g_state.scissor[2] <= 530 &&
             g_state.scissor[3] >= 30 && g_state.scissor[3] <= 65;
-        const float sx = (uw_vp && !settings_text) ? (scale * uw_factor()) : scale;
-        int32_t x = int32_t(std::lround(double(g_state.scissor[0]) * double(sx)));
-        int32_t x1 = int32_t(std::lround(double(g_state.scissor[0] + g_state.scissor[2]) * double(sx)));
+        const double sx = (uw_vp && !settings_text) ? uw_scale_x : double(scale);
+        int32_t x = int32_t(std::lround(double(g_state.scissor[0]) * sx));
+        int32_t x1 = int32_t(std::lround(double(g_state.scissor[0] + g_state.scissor[2]) * sx));
         int32_t y = int32_t(std::lround(double(g_state.scissor[1]) * double(scale)));
         int32_t y1 = int32_t(std::lround(double(g_state.scissor[1] + g_state.scissor[3]) * double(scale)));
         if (settings_text) {
             const int32_t off = int32_t(std::lround((uw_factor() - 1.0f) * 960.0f * scale));
             x += off;
             x1 += off;
+        } else if (uw_vp && g_state.scissor[0] == 0 && std::abs(int64_t(g_pass_extent.width) - int64_t(x1)) <= 2) {
+            x1 = int32_t(g_pass_extent.width);
         }
+        if (g_state.scissor[1] == 0 && std::abs(int64_t(g_pass_extent.height) - int64_t(y1)) <= 2)
+            y1 = int32_t(g_pass_extent.height);
         uint32_t w = uint32_t(std::max<int32_t>(0, x1 - x));
         uint32_t h = uint32_t(std::max<int32_t>(0, y1 - y));
         sc = {{std::max(0, x), std::max(0, y)}, {w, h}};

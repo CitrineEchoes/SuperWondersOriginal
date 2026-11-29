@@ -317,22 +317,11 @@ void initial_window(int& w, int& h, bool& fullscreen) {
     w = g_settings.width, h = g_settings.height, fullscreen = g_settings.fullscreen;
 }
 
-void load_player_settings() {
-    overlay::Settings s;
-    const int keys[overlay::kControlCount] = {
-        SDL_SCANCODE_SPACE, SDL_SCANCODE_LSHIFT, SDL_SCANCODE_J, SDL_SCANCODE_K, SDL_SCANCODE_Q, SDL_SCANCODE_E,
-        SDL_SCANCODE_Z, SDL_SCANCODE_C, SDL_SCANCODE_RETURN, SDL_SCANCODE_ESCAPE, SDL_SCANCODE_M, SDL_SCANCODE_N,
-        SDL_SCANCODE_LEFT, SDL_SCANCODE_UP, SDL_SCANCODE_RIGHT, SDL_SCANCODE_DOWN,
-    };
-    for (size_t a = 0; a < overlay::kControlCount; ++a)
-        s.keyboard_bindings[a] = keys[a], s.controller_bindings[a] = overlay::default_controller_binding(a, s.controller_preset);
-    bool found = overlay::load_settings(settings_path(), s);
-    // Aspect-dependent resources and render targets are selected at startup. Keep explicit environment overrides
-    // for developer tests, otherwise configure the same profiles as the Windows launcher.
-    const char* profile = std::getenv("NX_ASPECT_PROFILE");
-    int ratio = profile && std::strcmp(profile, "21:9") == 0 ? 1 :
-                profile && std::strcmp(profile, "32:9") == 0 ? 2 :
-                profile && std::strcmp(profile, "16:9") == 0 ? 0 : std::clamp(s.aspect_ratio, 0, 3);
+void apply_aspect_env(overlay::Settings& s, bool overwrite) {
+    const char* profile = overwrite ? nullptr : std::getenv("NX_ASPECT_PROFILE");
+    const int ratio = profile && std::strcmp(profile, "21:9") == 0 ? 1 :
+                      profile && std::strcmp(profile, "32:9") == 0 ? 2 :
+                      profile && std::strcmp(profile, "16:9") == 0 ? 0 : std::clamp(s.aspect_ratio, 0, 3);
     int disp_w = s.width, disp_h = s.height;
     if (s.fullscreen) {
         if (const SDL_DisplayMode* dm = SDL_GetCurrentDisplayMode(SDL_GetPrimaryDisplay()); dm && dm->w > 0 && dm->h > 0)
@@ -345,16 +334,29 @@ void load_player_settings() {
         std::snprintf(uw_res, sizeof uw_res, "%dx%d", disp_w, disp_h);
     else
         std::snprintf(uw_res, sizeof uw_res, "%s", ratio == 1 ? "2560x1080" : ratio == 2 ? "3840x1080" : "0");
-    setenv("NX_ASPECT_PROFILE", ratio == 1 ? "21:9" : ratio == 2 ? "32:9" : "16:9", 0);
-    setenv("NX_ULTRAWIDE", uw ? uw_res : "0", 0);
+    const int ov = overwrite ? 1 : 0;
+    setenv("NX_ASPECT_PROFILE", ratio == 1 ? "21:9" : ratio == 2 ? "32:9" : "16:9", ov);
+    setenv("NX_ULTRAWIDE", uw ? uw_res : "0", ov);
     const char* flags[] = {"NX_TERRAIN_MOD_ASPECT_TEST", "NX_UW_POWERUP_TEST", "NX_UW_FLOWER_TEST",
         "NX_UW_MAP_ALIGN_TEST", "NX_UW_MAP_COMPOSITE_TEST", "NX_UW_MAP_CARD_TEST",
         "NX_UW_MAP_MARKERS_TEST", "NX_UW_MAP_DETAIL_TEST", "NX_UW_SETTINGS_SCISSOR_TEST"};
-    for (const char* flag : flags) setenv(flag, uw ? "1" : "0", 0);
-    // The alternate flower offset shifts normal Linux bubbles away from their flower.
-    setenv("NX_UW_FLOWER_ALT_TEST", "0", 0);
+    for (const char* flag : flags) setenv(flag, uw ? "1" : "0", ov);
+    setenv("NX_UW_FLOWER_ALT_TEST", "0", ov);
     if (s.width > 0) s.height = std::max(360, ratio == 1 ? s.width * 27 / 64 :
                                               ratio == 2 ? s.width * 9 / 32 : ratio == 3 ? s.width * 10 / 16 : s.width * 9 / 16);
+}
+
+void load_player_settings() {
+    overlay::Settings s;
+    const int keys[overlay::kControlCount] = {
+        SDL_SCANCODE_SPACE, SDL_SCANCODE_LSHIFT, SDL_SCANCODE_J, SDL_SCANCODE_K, SDL_SCANCODE_Q, SDL_SCANCODE_E,
+        SDL_SCANCODE_Z, SDL_SCANCODE_C, SDL_SCANCODE_RETURN, SDL_SCANCODE_ESCAPE, SDL_SCANCODE_M, SDL_SCANCODE_N,
+        SDL_SCANCODE_LEFT, SDL_SCANCODE_UP, SDL_SCANCODE_RIGHT, SDL_SCANCODE_DOWN,
+    };
+    for (size_t a = 0; a < overlay::kControlCount; ++a)
+        s.keyboard_bindings[a] = keys[a], s.controller_bindings[a] = overlay::default_controller_binding(a, s.controller_preset);
+    bool found = overlay::load_settings(settings_path(), s);
+    apply_aspect_env(s, false);
     if (const char* e = std::getenv("NX_MEM_LIMIT_GB"); e && std::atof(e) > 0) s.memory_limit_gb = std::atoi(e);
     apply_settings(s, false);
     overlay::Host host;
@@ -379,6 +381,7 @@ void load_player_settings() {
     };
     host.key_name = key_name;
     for (size_t a = 0; a < overlay::kControlCount; ++a) host.default_keyboard_bindings[a] = keys[a];
+    const int hotkeys[overlay::kHotkeyCount] = {SDL_SCANCODE_F1, SDL_SCANCODE_F2, SDL_SCANCODE_F11, SDL_SCANCODE_TAB};
     for (size_t h = 0; h < overlay::kHotkeyCount; ++h) host.default_hotkey_bindings[h] = hotkeys[h];
     // Wayland has no "always on top" for clients; X11 does.
     const char* driver = SDL_GetCurrentVideoDriver();
@@ -390,7 +393,17 @@ void load_player_settings() {
 void reload_player_settings() {
     std::error_code ec;
     const std::string path = settings_path();
-    if (!std::filesystem::is_regular_file(nx_u8path(path), ec)) return;
+    if (!std::filesystem::is_regular_file(nx_u8path(path), ec)) {
+        // Carry over current launcher settings when switching to an output folder without pc-settings.ini.
+        overlay::Settings current;
+        {
+            std::lock_guard lk(g_settings_lock);
+            current = g_settings;
+        }
+        overlay::save_settings(path, current);
+        apply_aspect_env(current, true);
+        return;
+    }
     overlay::Settings s;
     const int keys[overlay::kControlCount] = {
         SDL_SCANCODE_SPACE, SDL_SCANCODE_LSHIFT, SDL_SCANCODE_J, SDL_SCANCODE_K, SDL_SCANCODE_Q, SDL_SCANCODE_E,
@@ -400,27 +413,7 @@ void reload_player_settings() {
     for (size_t a = 0; a < overlay::kControlCount; ++a)
         s.keyboard_bindings[a] = keys[a], s.controller_bindings[a] = overlay::default_controller_binding(a, s.controller_preset);
     if (!overlay::load_settings(path, s)) return;
-    const int ratio = std::clamp(s.aspect_ratio, 0, 3);
-    if (s.width > 0) s.height = std::max(360, ratio == 1 ? s.width * 27 / 64 :
-                                              ratio == 2 ? s.width * 9 / 32 : ratio == 3 ? s.width * 10 / 16 : s.width * 9 / 16);
-    int disp_w = s.width, disp_h = s.height;
-    if (s.fullscreen) {
-        if (const SDL_DisplayMode* dm = SDL_GetCurrentDisplayMode(SDL_GetPrimaryDisplay()); dm && dm->w > 0 && dm->h > 0)
-            disp_w = dm->w, disp_h = dm->h;
-    }
-    const double target_aspect = ratio == 1 ? (64.0 / 27.0) : ratio == 2 ? (32.0 / 9.0) : ratio == 3 ? (16.0 / 10.0) : (16.0 / 9.0);
-    const double disp_aspect = disp_h > 0 ? double(disp_w) / double(disp_h) : 0.0;
-    const bool uw = ratio == 1 || ratio == 2; char uw_res[32];
-    if (uw && disp_w > 0 && disp_h > 0 && std::fabs(disp_aspect - target_aspect) / target_aspect <= 0.10)
-        std::snprintf(uw_res, sizeof uw_res, "%dx%d", disp_w, disp_h);
-    else
-        std::snprintf(uw_res, sizeof uw_res, "%s", ratio == 1 ? "2560x1080" : ratio == 2 ? "3840x1080" : "0");
-    setenv("NX_ASPECT_PROFILE", ratio == 1 ? "21:9" : ratio == 2 ? "32:9" : "16:9", 1);
-    setenv("NX_ULTRAWIDE", uw ? uw_res : "0", 1);
-    const char* flags[] = {"NX_TERRAIN_MOD_ASPECT_TEST", "NX_UW_POWERUP_TEST", "NX_UW_FLOWER_TEST",
-        "NX_UW_MAP_ALIGN_TEST", "NX_UW_MAP_COMPOSITE_TEST", "NX_UW_MAP_CARD_TEST",
-        "NX_UW_MAP_MARKERS_TEST", "NX_UW_MAP_DETAIL_TEST", "NX_UW_SETTINGS_SCISSOR_TEST"};
-    for (const char* flag : flags) setenv(flag, uw ? "1" : "0", 1);
+    apply_aspect_env(s, true);
     apply_settings(s, false);
     overlay::sync(s);
     log("platform: settings reloaded (%s)", path.c_str());
@@ -636,7 +629,7 @@ void sample_input() {
     g_connected = connected;
 }
 
-void linux_host::set_window_focused(bool focused) {
+void set_window_focused(bool focused) {
     g_window_focused.store(focused, std::memory_order_relaxed);
     std::lock_guard lk(g_settings_lock);
     update_audio_gain(g_settings);

@@ -103,6 +103,7 @@ const char kKoreanHelpGlyphs[] = "가값강계과근꾸끄끕널넘높누느닙�
 const char kAdditionalHelpGlyphs[] = "三十叉圆圓块塊字角왼향،ヤ一个从入別备家從无機独獨玩立続線自裝连連결끔됨르별연켬ТЧщёآあえかずせちとどなほぼみめもらりわんギザ不与丢两中为也乱会保個側儲兩关减分切利効卡即压取变可号合后和回围圍圧増壓多够夠失対将將少幀平式強强微応慢或押拡择持换接提換撕擇改数整數斜明是晰替最會板柄染案檔檻次正此毎每毫況消済減渲滑為無状现現电省码确確碼秒稍算節範糊約素細組緣縮繪细缘缩耗脑腦至與节范荷號行裂見認調請變认请调負超足軽較輪较辨边近这进选這通進遅遺邊郭释釋銳門關闭離電需頂高鮮؛げっびへよハ亮伸余光其割参參収地场基增外太尼屋峰應截房援支断斷早晕景暈校样樣残测測点百程紙约纸终考詰越趋趨輝長长閃闪阳陽非餘點갑같꺼뀌나남납낮낼늘던럼럽렴며반밝백빛았앱얼여올잘점져주짝톤；";
 const char kExtraLocalizedGlyphs[] = "ؤ〜ノ之例具在宽寬広果標比环環相离繞绕聲道노양우운율좌커테퍼폭피효（），：Цّべカ主介初厂复已廠復恢有界色頁預題项题默눌돌든런립색었타탭《》ワ兄奇弟惊欧歐狀瑪級级驚马태けづやガ丰于仅伽僅含呈室富对對形彩心急感拟擬於暗曝曲来沈深満灰留目知空緩线缓般覚觀见观讓让豊豐适阴陡除陰露飽饱馬黑黒각감곡공깊까낌냅둡림만외워채풍형회흉흑";
 const char kSpeedrunLocalizedGlyphs[] = "ÇßàáäçèéñóöùúüğİışАБВГЗКМНОПРСТЦабвгдежзийклмнопрстуфхцчшыьэюяёأؤئابةتجحخدذرسشصضطظعغفقكلمنهوىي、。いがきくさしすただてでとにのはまるれをアイオクゲコゴサシスズセタットドニピブプマムメモュョリルン・ー上下両中以位停入內关内准出分动効動单卡右同启啟單器在大央始字实実實小屏左已幕式戏或戲択择擇数整數方时显時暂暫有标格標模止游準無特用画白的真示禁粉紅綠緑红绿置自色菜螢表計設調請计请调赤超进退选進遊選重金開間關间離青面頁項顏顯项颜風风가간강게고금기내뉴는니다단동되됩둘드또려로록를매머메면모보분비빨상색서선성세션숫스습시실앙어에옵요우위으을의이일임입있자작장절정제조좌중지청초측치켜코크타택탭통퇴표하할합홍화활흰，";
+const char kAllMissingLocalizedGlyphs[] = "ٍおぐぶゾポ丁並些人付住來供修倍写击到助区區去及叫台呼夹夾寫尚工带帳帶并座当录志忽您打把指据捷排搖摇播撮擊料机杆查査档桿检檢死段浏漂瀏焦版由略登移等管経網總绑络网联背补補製覽览許診証詳誌誤證记证诊试话详误貼資账贴跟路踪蹤轉追送透銷錄錯録销错防附階頓飄驗验길날류맵멀무및샷쏠엽온움웃잃존즉추틀틱포호힙";
 
 const char* const kScriptFonts[] = {
 #if defined(_WIN32)
@@ -298,6 +299,7 @@ void load_fonts() {
     glyph_builder.AddText(kAdditionalHelpGlyphs);
     glyph_builder.AddText(kExtraLocalizedGlyphs);
     glyph_builder.AddText(kSpeedrunLocalizedGlyphs);
+    glyph_builder.AddText(kAllMissingLocalizedGlyphs);
     // ImGui keeps this pointer in the font config and consumes it later, when the
     // Vulkan backend builds the atlas on its first NewFrame. Keep it alive beyond
     // this function; a local vector here leaves every merged fallback with a

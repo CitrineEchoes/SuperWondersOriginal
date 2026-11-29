@@ -367,6 +367,9 @@ bool set_data_root(const std::string& path) {
 }
 
 static PcMenuState g_pc_settings;
+static std::mutex g_latest_pc_settings_mutex;
+static PcMenuState g_latest_pc_settings;
+static std::mutex g_pc_settings_io_mutex;
 static std::array<std::atomic<int>, 4> g_player_devices{};
 static std::atomic<bool> g_keyboard_separate{false};
 static std::atomic<int> g_button_icons{0};
@@ -467,8 +470,25 @@ struct OverlayApply {
     bool persist;
 };
 
+static PcMenuState snapshot_latest_pc_settings() {
+    std::lock_guard lk(g_latest_pc_settings_mutex);
+    return g_latest_pc_settings;
+}
+
+static void record_latest_pc_settings(const PcMenuState& state) {
+    std::lock_guard lk(g_latest_pc_settings_mutex);
+    g_latest_pc_settings = state;
+}
+
+static void write_pc_settings_file(const std::filesystem::path& path, const PcMenuState& s);
+
 static void overlay_apply(const overlay::Settings& s, bool persist) {
-    auto* a = new OverlayApply{from_overlay(s), persist};
+    PcMenuState next = from_overlay(s);
+    record_latest_pc_settings(next);
+    // Persist synchronously on the caller's thread so switching output folders or launching wonder.exe immediately after
+    // changing an option cannot race ahead of the asynchronous window-thread message.
+    if (persist) write_pc_settings_file(nx_u8path(data_root()) / "pc-settings.ini", next);
+    auto* a = new OverlayApply{std::move(next), false};
     if (!g_window || !PostMessageW(g_window, kOverlayApplyMessage, 0, reinterpret_cast<LPARAM>(a))) delete a;
 }
 
@@ -550,68 +570,76 @@ static void apply_input_bindings(const PcMenuState& state) {
             g_hotkey_bindings[i].store(std::clamp(state.hotkey_bindings[i], 0, 255), std::memory_order_relaxed);
 }
 
-static void save_pc_settings() {
-    std::ofstream file(nx_u8path(data_root()) / "pc-settings.ini", std::ios::trunc);
+static void write_pc_settings_file(const std::filesystem::path& path, const PcMenuState& s) {
+    std::lock_guard lk(g_pc_settings_io_mutex);
+    std::error_code ec;
+    if (!path.parent_path().empty()) std::filesystem::create_directories(path.parent_path(), ec);
+    std::ofstream file(path, std::ios::trunc);
     if (!file) return;
-    file << "width=" << g_pc_settings.width << "\nheight=" << g_pc_settings.height << "\nvolume=" << g_pc_settings.volume
-         << "\naudio_mode=" << g_pc_settings.audio_mode << "\nstereo_separation=" << g_pc_settings.stereo_separation
-         << "\naspect_ratio=" << std::max(0, g_pc_settings.aspect_ratio)
-         << "\nmonitor=" << std::max(0, g_pc_settings.monitor)
-         << "\ninternal_resolution=" << g_pc_settings.internal_resolution << "\nmuted=" << g_pc_settings.muted
-         << "\nmute_in_background=" << g_pc_settings.mute_in_background << "\npause_in_background=" << g_pc_settings.pause_in_background
-         << "\nignore_pad_in_background=" << g_pc_settings.ignore_pad_in_background << "\nfullscreen=" << g_pc_settings.fullscreen
-         << "\nalways_on_top=" << g_pc_settings.always_on_top << "\nlanguage=" << g_pc_settings.language
-         << "\ntheme=" << g_pc_settings.theme
-         << "\ngame_language=" << g_pc_settings.game_language
+    file << "width=" << s.width << "\nheight=" << s.height << "\nvolume=" << s.volume
+         << "\naudio_mode=" << s.audio_mode << "\nstereo_separation=" << s.stereo_separation
+         << "\naspect_ratio=" << std::max(0, s.aspect_ratio)
+         << "\nmonitor=" << std::max(0, s.monitor)
+         << "\ninternal_resolution=" << s.internal_resolution << "\nmuted=" << s.muted
+         << "\nmute_in_background=" << s.mute_in_background << "\npause_in_background=" << s.pause_in_background
+         << "\nignore_pad_in_background=" << s.ignore_pad_in_background << "\nfullscreen=" << s.fullscreen
+         << "\nalways_on_top=" << s.always_on_top << "\nlanguage=" << s.language
+         << "\ntheme=" << s.theme
+         << "\ngame_language=" << s.game_language
          << "\ngame_language_version=2"
-         << "\nmemory_limit_gb=" << g_pc_settings.memory_limit_gb
-         << "\nlow_vram_profile=" << g_pc_settings.low_vram_profile
-         << "\ndiscord_rpc=" << g_pc_settings.discord_rpc
-         << "\ncontroller_preset=" << g_pc_settings.controller_preset
-         << "\nbutton_icons=" << g_pc_settings.button_icons
-         << "\nmetrics_enabled=" << g_pc_settings.metrics_enabled << "\nmetric_fps=" << g_pc_settings.metric_fps
-         << "\nmetric_one_percent_low=" << g_pc_settings.metric_one_percent_low
-         << "\nmetric_game_speed=" << g_pc_settings.metric_game_speed
-         << "\nmetric_frametime_graph=" << g_pc_settings.metric_frametime_graph
-         << "\noverlay_position=" << g_pc_settings.overlay_position
-         << "\nspeedrun_timer=" << g_pc_settings.speedrun_timer
-         << "\nspeedrun_timer_mode=" << g_pc_settings.speedrun_timer_mode
-         << "\nspeedrun_timer_position=" << g_pc_settings.speedrun_timer_position
-         << "\nspeedrun_timer_size=" << g_pc_settings.speedrun_timer_size
-         << "\nspeedrun_timer_color=" << g_pc_settings.speedrun_timer_color
-         << "\ncontroller_custom_mask=" << g_pc_settings.controller_custom_mask
-         << "\nupscaler=" << g_pc_settings.upscaler << "\nfsr_sharpness=" << g_pc_settings.fsr_sharpness
-         << "\nantialiasing=" << g_pc_settings.antialiasing << "\nanisotropy=" << g_pc_settings.anisotropy
-         << "\nshadow_scale=" << g_pc_settings.shadow_scale
-         << "\nrumble=" << g_pc_settings.rumble
-         << "\nvsync=" << g_pc_settings.vsync
-         << "\nframe_cap=" << g_pc_settings.frame_cap
-         << "\nhdr=" << g_pc_settings.hdr << "\nhdr_peak=" << g_pc_settings.hdr_peak
-         << "\nhdr_paper_white=" << g_pc_settings.hdr_paper_white
-         << "\nhdr_highlights=" << g_pc_settings.hdr_highlights
-         << "\nhdr_highlight_start=" << g_pc_settings.hdr_highlight_start
-         << "\nhdr_sdr_eotf=" << g_pc_settings.hdr_sdr_eotf << "\nhdr_exposure=" << g_pc_settings.hdr_exposure
-         << "\nhdr_contrast=" << g_pc_settings.hdr_contrast << "\nhdr_shadows=" << g_pc_settings.hdr_shadows
-         << "\nhdr_saturation=" << g_pc_settings.hdr_saturation
-         << "\nhdr_highlight_saturation=" << g_pc_settings.hdr_highlight_saturation << '\n';
-    file << "keyboard_separate=" << g_pc_settings.keyboard_separate << '\n';
+         << "\nmemory_limit_gb=" << s.memory_limit_gb
+         << "\nlow_vram_profile=" << s.low_vram_profile
+         << "\ndiscord_rpc=" << s.discord_rpc
+         << "\ncontroller_preset=" << s.controller_preset
+         << "\nbutton_icons=" << s.button_icons
+         << "\nmetrics_enabled=" << s.metrics_enabled << "\nmetric_fps=" << s.metric_fps
+         << "\nmetric_one_percent_low=" << s.metric_one_percent_low
+         << "\nmetric_game_speed=" << s.metric_game_speed
+         << "\nmetric_frametime_graph=" << s.metric_frametime_graph
+         << "\noverlay_position=" << s.overlay_position
+         << "\nspeedrun_timer=" << s.speedrun_timer
+         << "\nspeedrun_timer_mode=" << s.speedrun_timer_mode
+         << "\nspeedrun_timer_position=" << s.speedrun_timer_position
+         << "\nspeedrun_timer_size=" << s.speedrun_timer_size
+         << "\nspeedrun_timer_color=" << s.speedrun_timer_color
+         << "\ncontroller_custom_mask=" << s.controller_custom_mask
+         << "\nupscaler=" << s.upscaler << "\nfsr_sharpness=" << s.fsr_sharpness
+         << "\nantialiasing=" << s.antialiasing << "\nanisotropy=" << s.anisotropy
+         << "\nshadow_scale=" << s.shadow_scale
+         << "\nrumble=" << s.rumble
+         << "\nvsync=" << s.vsync
+         << "\nframe_cap=" << s.frame_cap
+         << "\nhdr=" << s.hdr << "\nhdr_peak=" << s.hdr_peak
+         << "\nhdr_paper_white=" << s.hdr_paper_white
+         << "\nhdr_highlights=" << s.hdr_highlights
+         << "\nhdr_highlight_start=" << s.hdr_highlight_start
+         << "\nhdr_sdr_eotf=" << s.hdr_sdr_eotf << "\nhdr_exposure=" << s.hdr_exposure
+         << "\nhdr_contrast=" << s.hdr_contrast << "\nhdr_shadows=" << s.hdr_shadows
+         << "\nhdr_saturation=" << s.hdr_saturation
+         << "\nhdr_highlight_saturation=" << s.hdr_highlight_saturation << '\n';
+    file << "keyboard_separate=" << s.keyboard_separate << '\n';
     for (size_t slot = 0; slot < 4; ++slot) {
-        file << "player_device_" << slot << '=' << g_pc_settings.player_devices[slot] << '\n';
-        file << "pad_deadzone_l_" << slot << '=' << std::clamp(g_pc_settings.pad_left_deadzones[slot], 0, 34) << '\n';
-        file << "pad_deadzone_r_" << slot << '=' << std::clamp(g_pc_settings.pad_right_deadzones[slot], 0, 34) << '\n';
+        file << "player_device_" << slot << '=' << s.player_devices[slot] << '\n';
+        file << "pad_deadzone_l_" << slot << '=' << std::clamp(s.pad_left_deadzones[slot], 0, 34) << '\n';
+        file << "pad_deadzone_r_" << slot << '=' << std::clamp(s.pad_right_deadzones[slot], 0, 34) << '\n';
         if (slot) {
-            file << "pad_preset_" << slot << '=' << std::clamp(g_pc_settings.pad_presets[slot], 0, 1) << '\n';
-            file << "pad_mask_" << slot << '=' << g_pc_settings.pad_custom_mask[slot] << '\n';
+            file << "pad_preset_" << slot << '=' << std::clamp(s.pad_presets[slot], 0, 1) << '\n';
+            file << "pad_mask_" << slot << '=' << s.pad_custom_mask[slot] << '\n';
             for (size_t action = 0; action < kPcControlCount; ++action)
-                file << "pad_" << slot << '_' << action << '=' << g_pc_settings.pad_bindings[slot][action] << '\n';
+                file << "pad_" << slot << '_' << action << '=' << s.pad_bindings[slot][action] << '\n';
         }
     }
     for (size_t i = 0; i < kPcControlCount; ++i)
-        file << "keyboard_" << i << '=' << g_pc_settings.keyboard_bindings[i] << '\n'
-             << "controller_" << i << '=' << g_pc_settings.controller_bindings[i] << '\n';
+        file << "keyboard_" << i << '=' << s.keyboard_bindings[i] << '\n'
+             << "controller_" << i << '=' << s.controller_bindings[i] << '\n';
     for (size_t i = 0; i < kPcHotkeyCount; ++i)
-        file << "hotkey_" << i << '=' << g_pc_settings.hotkey_bindings[i] << '\n';
-    file << "title_quit_button=" << std::clamp(g_pc_settings.title_quit_button, 0, int(kPcControlCount) - 1) << '\n';
+        file << "hotkey_" << i << '=' << s.hotkey_bindings[i] << '\n';
+    file << "title_quit_button=" << std::clamp(s.title_quit_button, 0, int(kPcControlCount) - 1) << '\n';
+}
+
+static void save_pc_settings() {
+    record_latest_pc_settings(g_pc_settings);
+    write_pc_settings_file(nx_u8path(data_root()) / "pc-settings.ini", g_pc_settings);
 }
 
 struct WinMonitorInfo {
@@ -755,33 +783,35 @@ static bool parse_pc_settings_file(const std::filesystem::path& ini_path, PcMenu
     }
     if (game_language_version < 2 && (state.game_language == 8 || state.game_language == 10))
         state.game_language = 0;
-    if (state.aspect_ratio >= 0) {
-        const int ratio = state.aspect_ratio;
-        const double target_aspect = ratio == 1 ? (64.0 / 27.0) : ratio == 2 ? (32.0 / 9.0) : ratio == 3 ? (16.0 / 10.0) : (16.0 / 9.0);
-        const double current_aspect = state.height > 0 ? double(state.width) / double(state.height) : 0.0;
-        if (state.width > 0 && std::fabs(current_aspect - target_aspect) / target_aspect > 0.03)
-            state.height = std::max(360, ratio == 1 ? state.width * 27 / 64 :
-                                          ratio == 2 ? state.width * 9 / 32 : ratio == 3 ? state.width * 10 / 16 :
-                                                       state.width * 9 / 16);
-        const WinMonitorInfo init_mon = target_win_monitor(state.monitor);
-        const int disp_w = state.fullscreen ? init_mon.width : state.width;
-        const int disp_h = state.fullscreen ? init_mon.height : state.height;
-        const double disp_aspect = disp_h > 0 ? double(disp_w) / double(disp_h) : 0.0;
-        const bool uw = ratio == 1 || ratio == 2; char uw_res[32];
-        if (uw && disp_w > 0 && disp_h > 0 && std::fabs(disp_aspect - target_aspect) / target_aspect <= 0.10)
-            std::snprintf(uw_res, sizeof uw_res, "%dx%d", disp_w, disp_h);
-        else
-            std::snprintf(uw_res, sizeof uw_res, "%s", ratio == 1 ? "2560x1080" : ratio == 2 ? "3840x1080" : "0");
-        _putenv_s("NX_ASPECT_PROFILE", ratio == 1 ? "21:9" : ratio == 2 ? "32:9" : "16:9");
-        _putenv_s("NX_ULTRAWIDE", uw ? uw_res : "0");
-        _putenv_s("NX_RESOLUTION", uw ? uw_res : "1920x1080");
-        const char* flags[] = {"NX_TERRAIN_MOD_ASPECT_TEST", "NX_UW_POWERUP_TEST", "NX_UW_FLOWER_TEST",
-            "NX_UW_MAP_ALIGN_TEST", "NX_UW_MAP_COMPOSITE_TEST", "NX_UW_MAP_CARD_TEST",
-            "NX_UW_MAP_MARKERS_TEST", "NX_UW_MAP_DETAIL_TEST", "NX_UW_SETTINGS_SCISSOR_TEST"};
-        for (const char* flag : flags) _putenv_s(flag, uw ? "1" : "0");
-        _putenv_s("NX_UW_FLOWER_ALT_TEST", "0");
-    }
     return true;
+}
+
+static void apply_aspect_env(PcMenuState& state) {
+    if (state.aspect_ratio < 0) return;
+    const int ratio = state.aspect_ratio;
+    const double target_aspect = ratio == 1 ? (64.0 / 27.0) : ratio == 2 ? (32.0 / 9.0) : ratio == 3 ? (16.0 / 10.0) : (16.0 / 9.0);
+    const double current_aspect = state.height > 0 ? double(state.width) / double(state.height) : 0.0;
+    if (state.width > 0 && std::fabs(current_aspect - target_aspect) / target_aspect > 0.03)
+        state.height = std::max(360, ratio == 1 ? state.width * 27 / 64 :
+                                      ratio == 2 ? state.width * 9 / 32 : ratio == 3 ? state.width * 10 / 16 :
+                                                   state.width * 9 / 16);
+    const WinMonitorInfo init_mon = target_win_monitor(state.monitor);
+    const int disp_w = state.fullscreen ? init_mon.width : state.width;
+    const int disp_h = state.fullscreen ? init_mon.height : state.height;
+    const double disp_aspect = disp_h > 0 ? double(disp_w) / double(disp_h) : 0.0;
+    const bool uw = ratio == 1 || ratio == 2; char uw_res[32];
+    if (uw && disp_w > 0 && disp_h > 0 && std::fabs(disp_aspect - target_aspect) / target_aspect <= 0.10)
+        std::snprintf(uw_res, sizeof uw_res, "%dx%d", disp_w, disp_h);
+    else
+        std::snprintf(uw_res, sizeof uw_res, "%s", ratio == 1 ? "2560x1080" : ratio == 2 ? "3840x1080" : "0");
+    _putenv_s("NX_ASPECT_PROFILE", ratio == 1 ? "21:9" : ratio == 2 ? "32:9" : "16:9");
+    _putenv_s("NX_ULTRAWIDE", uw ? uw_res : "0");
+    _putenv_s("NX_RESOLUTION", uw ? uw_res : "1920x1080");
+    const char* flags[] = {"NX_TERRAIN_MOD_ASPECT_TEST", "NX_UW_POWERUP_TEST", "NX_UW_FLOWER_TEST",
+        "NX_UW_MAP_ALIGN_TEST", "NX_UW_MAP_COMPOSITE_TEST", "NX_UW_MAP_CARD_TEST",
+        "NX_UW_MAP_MARKERS_TEST", "NX_UW_MAP_DETAIL_TEST", "NX_UW_SETTINGS_SCISSOR_TEST"};
+    for (const char* flag : flags) _putenv_s(flag, uw ? "1" : "0");
+    _putenv_s("NX_UW_FLOWER_ALT_TEST", "0");
 }
 
 static void ensure_dpi_aware() {
@@ -933,15 +963,26 @@ static void apply_loaded_pc_settings(const PcMenuState& state) {
 
 static void load_pc_settings() {
     parse_pc_settings_file(nx_u8path(data_root()) / "pc-settings.ini", g_pc_settings);
+    apply_aspect_env(g_pc_settings);
+    record_latest_pc_settings(g_pc_settings);
     apply_loaded_pc_settings(g_pc_settings);
 }
 
 void reload_pc_settings() {
     const auto ini = nx_u8path(data_root()) / "pc-settings.ini";
     std::error_code ec;
-    if (!std::filesystem::is_regular_file(ini, ec)) return;
+    if (!std::filesystem::is_regular_file(ini, ec)) {
+        // Switching to a fresh output folder should carry over settings already configured in the launcher instead of
+        // letting wonder.exe boot into an empty folder with defaults.
+        PcMenuState current = snapshot_latest_pc_settings();
+        apply_aspect_env(current);
+        write_pc_settings_file(ini, current);
+        return;
+    }
     PcMenuState fresh;
     if (!parse_pc_settings_file(ini, fresh)) return;
+    apply_aspect_env(fresh);
+    record_latest_pc_settings(fresh);
     if (!g_window) {
         g_pc_settings = fresh;
         apply_loaded_pc_settings(g_pc_settings);
@@ -1223,6 +1264,7 @@ static void apply_pc_menu(const PcMenuState& state, bool persist) {
     set_game_volume();
     nx::set_audio_output(g_pc_settings.audio_mode, g_pc_settings.stereo_separation);
     if (persist) save_pc_settings();
+    else record_latest_pc_settings(g_pc_settings);
     pc_menu_sync(g_pc_settings);
 }
 

@@ -1884,37 +1884,136 @@ void system_tab(MenuContext& c, const Labels& l) {
     rows::end();
 }
 
+struct NetworkLabels {
+    const char *tab, *section, *online_toggle, *online_desc, *notify_speedrun, *notify_enabled, *notify_disabled,
+        *signing_in, *not_signed_in, *sign_in, *sign_out, *account_desc, *notify_signed_out, *notify_browser;
+};
+
+constexpr NetworkLabels kNetworkLabels[13] = {
+    {"Network", "Nextendo Network", "Nextendo Online",
+     "Enable online multiplayer via Nextendo Network (requires sign-in and Wonder 1.2.1 NPLN patch).",
+     "Nextendo Online enabled (Speedrun options disabled).", "Nextendo Online enabled (restart to apply).",
+     "Nextendo Online disabled.", "Signing in (check browser)...", "Not signed in",
+     "Sign in with Nextendo", "Nextendo Sign Out",
+     "Authenticate your Nextendo account via OAuth 2.0 PKCE in your browser.",
+     "Signed out from Nextendo.", "Browser opened for Nextendo OAuth login."},
+    {"Rete", "Rete Nextendo", "Nextendo Online",
+     "Abilita il multigiocatore online tramite Nextendo Network (richiede l'accesso e la patch NPLN di Wonder 1.2.1).",
+     "Nextendo Online attivato (opzioni Speedrun disattivate).", "Nextendo Online attivato (riavvia per applicare).",
+     "Nextendo Online disattivato.", "Accesso in corso (controlla il browser)...", "Accesso non effettuato",
+     "Accedi con Nextendo", "Esci da Nextendo",
+     "Autentica il tuo account Nextendo tramite OAuth 2.0 PKCE nel browser.",
+     "Disconnesso da Nextendo.", "Browser aperto per l'accesso OAuth Nextendo."},
+    {"Netzwerk", "Nextendo-Netzwerk", "Nextendo Online",
+     "Aktiviert Online-Mehrspieler über das Nextendo-Netzwerk (erfordert Anmeldung und Wonder 1.2.1 NPLN-Patch).",
+     "Nextendo Online aktiviert (Speedrun-Optionen deaktiviert).", "Nextendo Online aktiviert (Neustart erforderlich).",
+     "Nextendo Online deaktiviert.", "Anmeldung läuft (Browser prüfen)...", "Nicht angemeldet",
+     "Mit Nextendo anmelden", "Von Nextendo abmelden",
+     "Authentifiziere dein Nextendo-Konto per OAuth 2.0 PKCE im Browser.",
+     "Von Nextendo abgemeldet.", "Browser für Nextendo-OAuth-Anmeldung geöffnet."},
+    {"Réseau", "Réseau Nextendo", "Nextendo Online",
+     "Active le multijoueur en ligne via Nextendo Network (nécessite une connexion et le patch NPLN Wonder 1.2.1).",
+     "Nextendo Online activé (options Speedrun désactivées).", "Nextendo Online activé (redémarrage requis).",
+     "Nextendo Online désactivé.", "Connexion en cours (vérifiez le navigateur)...", "Non connecté",
+     "Se connecter avec Nextendo", "Se déconnecter de Nextendo",
+     "Authentifiez votre compte Nextendo via OAuth 2.0 PKCE dans votre navigateur.",
+     "Déconnecté de Nextendo.", "Navigateur ouvert pour la connexion OAuth Nextendo."},
+    {"Red", "Red Nextendo", "Nextendo Online",
+     "Activa el multijugador en línea mediante Nextendo Network (requiere iniciar sesión y el parche NPLN de Wonder 1.2.1).",
+     "Nextendo Online activado (opciones de Speedrun desactivadas).", "Nextendo Online activado (reinicia para aplicar).",
+     "Nextendo Online desactivado.", "Iniciando sesión (revisa el navegador)...", "Sesión no iniciada",
+     "Iniciar sesión con Nextendo", "Cerrar sesión de Nextendo",
+     "Autentica tu cuenta Nextendo mediante OAuth 2.0 PKCE en tu navegador.",
+     "Sesión cerrada de Nextendo.", "Navegador abierto para el inicio de sesión OAuth de Nextendo."},
+    {"네트워크", "Nextendo 네트워크", "Nextendo Online",
+     "Nextendo 네트워크를 통해 온라인 멀티플레이를 활성화합니다 (로그인 및 Wonder 1.2.1 NPLN 패치 필요).",
+     "Nextendo Online 활성화됨 (Speedrun 옵션 비활성화).", "Nextendo Online 활성화됨 (재시작 후 적용).",
+     "Nextendo Online 비활성화됨.", "로그인 중 (브라우저 확인)...", "로그인되지 않음",
+     "Nextendo로 로그인", "Nextendo 로그아웃",
+     "브라우저에서 OAuth 2.0 PKCE로 Nextendo 계정을 인증합니다.",
+     "Nextendo에서 로그아웃되었습니다.", "Nextendo OAuth 로그인을 위해 브라우저를 열었습니다."},
+    {"ネットワーク", "Nextendo ネットワーク", "Nextendo Online",
+     "Nextendo ネットワーク経由のオンラインマルチプレイを有効にします（ログインと Wonder 1.2.1 NPLN パッチが必要）。",
+     "Nextendo Online を有効化しました（Speedrun オプションは無効）。", "Nextendo Online を有効化しました（再起動後に適用）。",
+     "Nextendo Online を無効化しました。", "サインイン中（ブラウザを確認）...", "未サインイン",
+     "Nextendo でサインイン", "Nextendo サインアウト",
+     "ブラウザで OAuth 2.0 PKCE を使って Nextendo アカウントを認証します。",
+     "Nextendo からサインアウトしました。", "Nextendo OAuth ログイン用にブラウザを開きました。"},
+    {"الشبكة", "شبكة Nextendo", "Nextendo Online",
+     "تفعيل اللعب الجماعي عبر الإنترنت من خلال شبكة Nextendo (يتطلب تسجيل الدخول وتصحيح NPLN لإصدار Wonder 1.2.1).",
+     "تم تفعيل Nextendo Online (تم تعطيل خيارات Speedrun).", "تم تفعيل Nextendo Online (أعد التشغيل للتطبيق).",
+     "تم تعطيل Nextendo Online.", "جارٍ تسجيل الدخول (تحقق من المتصفح)...", "غير مسجل الدخول",
+     "تسجيل الدخول عبر Nextendo", "تسجيل الخروج من Nextendo",
+     "قم بمصادقة حساب Nextendo الخاص بك عبر OAuth 2.0 PKCE في المتصفح.",
+     "تم تسجيل الخروج من Nextendo.", "تم فتح المتصفح لتسجيل الدخول عبر Nextendo OAuth."},
+    {"Сеть", "Сеть Nextendo", "Nextendo Online",
+     "Включает сетевую игру через Nextendo Network (требуется вход и патч NPLN для Wonder 1.2.1).",
+     "Nextendo Online включён (параметры Speedrun отключены).", "Nextendo Online включён (перезапустите для применения).",
+     "Nextendo Online отключён.", "Выполняется вход (проверьте браузер)...", "Вход не выполнен",
+     "Войти через Nextendo", "Выйти из Nextendo",
+     "Пройдите аутентификацию аккаунта Nextendo через OAuth 2.0 PKCE в браузере.",
+     "Выход из Nextendo выполнен.", "Браузер открыт для входа через Nextendo OAuth."},
+    {"Ağ", "Nextendo Ağı", "Nextendo Online",
+     "Nextendo Ağı üzerinden çevrimiçi çok oyunculu modu etkinleştirir (oturum açma ve Wonder 1.2.1 NPLN yaması gerekir).",
+     "Nextendo Online etkinleştirildi (Speedrun seçenekleri devre dışı).", "Nextendo Online etkinleştirildi (uygulamak için yeniden başlatın).",
+     "Nextendo Online devre dışı bırakıldı.", "Oturum açılıyor (tarayıcıyı kontrol edin)...", "Oturum açılmadı",
+     "Nextendo ile oturum aç", "Nextendo çıkış yap",
+     "Tarayıcınızda OAuth 2.0 PKCE ile Nextendo hesabınızı doğrulayın.",
+     "Nextendo oturumu kapatıldı.", "Nextendo OAuth girişi için tarayıcı açıldı."},
+    {"Netwerk", "Nextendo-netwerk", "Nextendo Online",
+     "Schakel online multiplayer in via Nextendo Network (vereist aanmelden en Wonder 1.2.1 NPLN-patch).",
+     "Nextendo Online ingeschakeld (Speedrun-opties uitgeschakeld).", "Nextendo Online ingeschakeld (opnieuw opstarten om toe te passen).",
+     "Nextendo Online uitgeschakeld.", "Aanmelden (controleer browser)...", "Niet aangemeld",
+     "Aanmelden met Nextendo", "Afmelden bij Nextendo",
+     "Verifieer uw Nextendo-account via OAuth 2.0 PKCE in uw browser.",
+     "Afgemeld bij Nextendo.", "Browser geopend voor Nextendo OAuth-aanmelding."},
+    {"网络", "Nextendo 网络", "Nextendo Online",
+     "通过 Nextendo 网络启用联机多人模式（需要登录以及 Wonder 1.2.1 NPLN 补丁）。",
+     "已启用 Nextendo Online（Speedrun 选项已禁用）。", "已启用 Nextendo Online（重启后生效）。",
+     "已禁用 Nextendo Online。", "正在登录（请检查浏览器）...", "未登录",
+     "使用 Nextendo 登录", "退出 Nextendo",
+     "在浏览器中通过 OAuth 2.0 PKCE 验证您的 Nextendo 账号。",
+     "已退出 Nextendo。", "已打开浏览器进行 Nextendo OAuth 登录。"},
+    {"網路", "Nextendo 網路", "Nextendo Online",
+     "透過 Nextendo 網路啟用線上多人模式（需要登入及 Wonder 1.2.1 NPLN 修補程式）。",
+     "已啟用 Nextendo Online（Speedrun 選項已停用）。", "已啟用 Nextendo Online（重新啟動後套用）。",
+     "已停用 Nextendo Online。", "正在登入（請檢查瀏覽器）...", "尚未登入",
+     "使用 Nextendo 登入", "登出 Nextendo",
+     "在瀏覽器中透過 OAuth 2.0 PKCE 驗證您的 Nextendo 帳號。",
+     "已登出 Nextendo。", "已開啟瀏覽器進行 Nextendo OAuth 登入。"},
+};
+
 void network_tab(MenuContext& c) {
+    const int lang = std::clamp(c.settings.language, 0, 12);
+    const NetworkLabels& nl = kNetworkLabels[lang];
     rows::begin("##network", c.height);
     const nextendo::Status nx_st = nextendo::status();
     bool nx_on = nx_st.enabled;
-    rows::section("Nextendo Network");
-    if (rows::toggle("Nextendo Online", &nx_on, false,
-                     "Enable online multiplayer via Nextendo Network (requires sign-in and Wonder 1.2.1 NPLN patch).")) {
+    rows::section(nl.section);
+    if (rows::toggle(nl.online_toggle, &nx_on, false, nl.online_desc)) {
         nextendo::set_enabled(nx_on);
         if (nx_on && c.settings.speedrun_timer) {
             c.settings.speedrun_timer = false;
             settings_changed(true);
-            ui::notify("Nextendo Online enabled (Speedrun options disabled).");
+            ui::notify(nl.notify_speedrun);
         } else {
-            ui::notify(nx_on ? "Nextendo Online enabled (restart to apply)." : "Nextendo Online disabled.");
+            ui::notify(nx_on ? nl.notify_enabled : nl.notify_disabled);
         }
     }
     std::string acc_val = nx_st.login_in_progress
-        ? "Signing in (check browser)..."
+        ? nl.signing_in
         : (nx_st.signed_in
                ? (nx_st.username.empty() ? ("PID " + std::to_string(nx_st.pid))
                                          : (nx_st.username + " (" + nx_st.friend_code + ")"))
-               : (nx_st.last_error.empty() ? "Not signed in" : nx_st.last_error));
-    if (rows::action(nx_st.signed_in ? "Nextendo Sign Out" : "Sign in with Nextendo", acc_val.c_str(),
-                     "Authenticate your Nextendo account via OAuth 2.0 PKCE in your browser.",
+               : (nx_st.last_error.empty() ? nl.not_signed_in : nx_st.last_error));
+    if (rows::action(nx_st.signed_in ? nl.sign_out : nl.sign_in, acc_val.c_str(), nl.account_desc,
                      !nx_st.login_in_progress, nx_st.signed_in)) {
         if (nx_st.signed_in) {
             nextendo::sign_out();
-            ui::notify("Signed out from Nextendo.");
+            ui::notify(nl.notify_signed_out);
         } else {
             nextendo::begin_oauth_login();
-            ui::notify("Browser opened for Nextendo OAuth login.");
+            ui::notify(nl.notify_browser);
         }
     }
     rows::end();
@@ -2333,8 +2432,9 @@ void draw_menu(MenuContext& c) {
     if (close_button(k)) c.open = false;
     ImGui::Dummy(ImVec2(0, 4 * k));
 
-    const char* names[kTabs] = {l.video, l.audio, l.controls, l.overlay, l.system, "Network", "Speedrun",
-                                kDebugLabels[std::clamp(s.language, 0, 12)].tab};
+    const int lang_idx = std::clamp(s.language, 0, 12);
+    const char* names[kTabs] = {l.video, l.audio, l.controls, l.overlay, l.system, kNetworkLabels[lang_idx].tab, "Speedrun",
+                                kDebugLabels[lang_idx].tab};
     int current = -1;
     // Tabs follow the keyboard / controller focus: moving onto a tab with the arrows or the D-pad shows it (next
     // frame), with no Enter or A needed. The mouse still selects by clicking. Only a change of focus moves the tab: L / R
