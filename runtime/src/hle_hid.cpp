@@ -3,6 +3,7 @@
 // the platform's rumble (plat::rumble; NX_RUMBLE=0: none, as before). The six-axis sensor reports no samples.
 #include <array>
 #include <atomic>
+#include <cmath>
 #include <deque>
 #include <algorithm>
 #include <cstring>
@@ -189,6 +190,97 @@ void GetKeyboardState(CPU& c) {
     st<int64_t>(c.x[0], int64_t(g_sampling));
 }
 
+void GetSixAxisSensorHandles(CPU& c) {
+    // (SixAxisSensorHandle* out, int count, const NpadIdType& id, BitFlagSet<32, NpadStyleTag>) -> int
+    const uint64_t out = c.x[0];
+    const int count = int(c.x[1]);
+    const uint32_t id = c.x[2] ? ld<uint32_t>(c.x[2]) : 0u;
+    if (!out || count <= 0) { c.x[0] = 0; return; }
+    const uint32_t player = id < 8 ? id : 0u;
+    st<uint32_t>(out, player);
+    c.x[0] = 1;
+}
+
+void GetSixAxisSensorStates(CPU& c) {
+    // (SixAxisSensorState* out, int count, const SixAxisSensorHandle& handle) -> int
+    const uint64_t out = c.x[0];
+    const int count = int(c.x[1]);
+    const uint32_t player = c.x[2] ? std::min<uint32_t>(ld<uint32_t>(c.x[2]), 3u) : 0u;
+    if (!out || count <= 0) { c.x[0] = 0; return; }
+
+    static std::atomic<int64_t> sample[4]{};
+    static uint64_t last_ns[4]{};
+    static float quat[4][4] = {{1, 0, 0, 0}, {1, 0, 0, 0}, {1, 0, 0, 0}, {1, 0, 0, 0}};
+    static float angle[4][3]{};
+    const uint64_t now = monotonic_ns();
+    const uint64_t prev = last_ns[player];
+    last_ns[player] = now;
+    const int64_t dt_ns = (prev && now > prev && now - prev < 200'000'000ull) ? int64_t(now - prev) : 16666667;
+    const float dt_s = float(double(dt_ns) / 1e9);
+
+    SixAxisState sa{};
+#if (defined(__linux__) && !defined(__ANDROID__)) || defined(_WIN32)
+    if (!overlay::is_open() && !overlay::wants_keyboard()) read_sixaxis(player, sa);
+#endif
+    for (int i = 0; i < 3; ++i) angle[player][i] += sa.gyro[i] * dt_s;
+
+    // Integrate angular velocity (turns/s -> rad/s) via quaternion.
+    constexpr float kTwoPi = 6.28318530718f;
+    float qw = quat[player][0], qx = quat[player][1], qy = quat[player][2], qz = quat[player][3];
+    const float wx = sa.gyro[0] * kTwoPi * 0.5f * dt_s;
+    const float wy = sa.gyro[1] * kTwoPi * 0.5f * dt_s;
+    const float wz = sa.gyro[2] * kTwoPi * 0.5f * dt_s;
+    const float nqw = qw - qx * wx - qy * wy - qz * wz;
+    const float nqx = qx + qw * wx + qy * wz - qz * wy;
+    const float nqy = qy + qw * wy - qx * wz + qz * wx;
+    const float nqz = qz + qw * wz + qx * wy - qy * wx;
+    qw = nqw; qx = nqx; qy = nqy; qz = nqz;
+
+    float qlen = std::sqrt(qw * qw + qx * qx + qy * qy + qz * qz);
+    if (qlen > 1e-6f) { qw /= qlen; qx /= qlen; qy /= qlen; qz /= qlen; }
+    else { qw = 1.0f; qx = qy = qz = 0.0f; }
+
+    // Complementary filter: gently align sensor-local gravity (-Z) with measured accel.
+    const float alen = std::sqrt(sa.accel[0] * sa.accel[0] + sa.accel[1] * sa.accel[1] + sa.accel[2] * sa.accel[2]);
+    if (alen > 0.5f && alen < 1.5f) {
+        const float ux = -sa.accel[0] / alen;
+        const float uy = -sa.accel[1] / alen;
+        const float uz = -sa.accel[2] / alen;
+        const float px = 2.0f * (qx * qz - qw * qy);
+        const float py = 2.0f * (qy * qz + qw * qx);
+        const float pz = 1.0f - 2.0f * (qx * qx + qy * qy);
+        constexpr float kAccelGain = 0.03f;
+        const float cx = (py * uz - pz * uy) * kAccelGain;
+        const float cy = (pz * ux - px * uz) * kAccelGain;
+        const float cz = (px * uy - py * ux) * kAccelGain;
+        const float cqw = qw - qx * cx - qy * cy - qz * cz;
+        const float cqx = qx + qw * cx + qy * cz - qz * cy;
+        const float cqy = qy + qw * cy - qx * cz + qz * cx;
+        const float cqz = qz + qw * cz + qx * cy - qy * cx;
+        qlen = std::sqrt(cqw * cqw + cqx * cqx + cqy * cqy + cqz * cqz);
+        if (qlen > 1e-6f) { qw = cqw / qlen; qx = cqx / qlen; qy = cqy / qlen; qz = cqz / qlen; }
+    }
+    quat[player][0] = qw; quat[player][1] = qx; quat[player][2] = qy; quat[player][3] = qz;
+
+    std::memset(reinterpret_cast<void*>(out), 0, 0x60);
+    st<int64_t>(out + 0x00, dt_ns);
+    st<int64_t>(out + 0x08, sample[player].fetch_add(1, std::memory_order_relaxed) + 1);
+    for (int i = 0; i < 3; ++i) st<float>(out + 0x10 + size_t(i) * 4, sa.accel[i]);
+    for (int i = 0; i < 3; ++i) st<float>(out + 0x1c + size_t(i) * 4, sa.gyro[i]);
+    for (int i = 0; i < 3; ++i) st<float>(out + 0x28 + size_t(i) * 4, angle[player][i]);
+    st<float>(out + 0x34, 1.0f - 2.0f * (qy * qy + qz * qz));
+    st<float>(out + 0x38, 2.0f * (qx * qy + qw * qz));
+    st<float>(out + 0x3c, 2.0f * (qx * qz - qw * qy));
+    st<float>(out + 0x40, 2.0f * (qx * qy - qw * qz));
+    st<float>(out + 0x44, 1.0f - 2.0f * (qx * qx + qz * qz));
+    st<float>(out + 0x48, 2.0f * (qy * qz + qw * qx));
+    st<float>(out + 0x4c, 2.0f * (qx * qz + qw * qy));
+    st<float>(out + 0x50, 2.0f * (qy * qz - qw * qx));
+    st<float>(out + 0x54, 1.0f - 2.0f * (qx * qx + qy * qy));
+    st<uint32_t>(out + 0x58, sa.connected ? 1u : 0u);
+    c.x[0] = 1;
+}
+
 void zero(CPU& c) { c.x[0] = 0; }
 void one(CPU& c) { c.x[0] = 1; }
 
@@ -371,8 +463,8 @@ NX_HLE("_ZN2nn3hid20StopLrAssignmentModeEv", noop);
 NX_HLE("_ZN2nn3hid20GetNpadJoyAssignmentERKj", zero);  // dual
 NX_HLE("_ZN2nn3hid20IsVibrationPermittedEv", one);
 NX_HLE("_ZN2nn3hid18SendVibrationValueERKNS0_21VibrationDeviceHandleERKNS0_14VibrationValueE", SendVibrationValue);
-NX_HLE("_ZN2nn3hid23GetSixAxisSensorHandlesEPNS0_19SixAxisSensorHandleEiRKjNS_4util10BitFlagSetILi32ENS0_12NpadStyleTagEEE", noop);
+NX_HLE("_ZN2nn3hid23GetSixAxisSensorHandlesEPNS0_19SixAxisSensorHandleEiRKjNS_4util10BitFlagSetILi32ENS0_12NpadStyleTagEEE", GetSixAxisSensorHandles);
 NX_HLE("_ZN2nn3hid18StartSixAxisSensorERKNS0_19SixAxisSensorHandleE", noop);
-NX_HLE("_ZN2nn3hid22GetSixAxisSensorStatesEPNS0_18SixAxisSensorStateEiRKNS0_19SixAxisSensorHandleE", zero);
+NX_HLE("_ZN2nn3hid22GetSixAxisSensorStatesEPNS0_18SixAxisSensorStateEiRKNS0_19SixAxisSensorHandleE", GetSixAxisSensorStates);
 
 }  // namespace nx

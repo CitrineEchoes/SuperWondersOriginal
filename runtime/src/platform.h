@@ -117,6 +117,12 @@ struct ButtonPromptConfig {
 };
 ButtonPromptConfig button_prompt_config();
 bool upgrade_button_font(const std::string& out_path);
+struct SixAxisState {
+    float accel[3]{0.0f, 0.0f, -1.0f};
+    float gyro[3]{0.0f, 0.0f, 0.0f};
+    bool connected = false;
+};
+bool read_sixaxis(unsigned player, SixAxisState& out);
 #endif
 bool fast_forward();  // held: the game runs unpaced (Tab on PC; false where there is no key for it)
 bool paused();        // true when pause_in_background is enabled and the window is unfocused or minimized

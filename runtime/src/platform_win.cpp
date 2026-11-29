@@ -1621,6 +1621,7 @@ static uint64_t g_last_scan_ms = 0;
 static std::array<std::atomic<uint64_t>, 4> g_pending_rumble{};
 struct PlayerInputs {
     std::array<PadState, 4> players{};
+    std::array<SixAxisState, 4> sixaxis{};
     std::array<bool, 4> connected{};
     std::array<int, 4> slots{{-1, -1, -1, -1}};
     std::array<int, 4> styles{};  // 0 unknown, 1 Nintendo, 2 Xbox, 3 PlayStation
@@ -1718,6 +1719,10 @@ static void scan_gamepads_locked() {
             if (!g_gamepads[slot]) {
                 g_gamepads[slot] = SDL_OpenGamepad(ids[i]);
                 if (g_gamepads[slot]) {
+                    if (SDL_GamepadHasSensor(g_gamepads[slot], SDL_SENSOR_GYRO))
+                        SDL_SetGamepadSensorEnabled(g_gamepads[slot], SDL_SENSOR_GYRO, true);
+                    if (SDL_GamepadHasSensor(g_gamepads[slot], SDL_SENSOR_ACCEL))
+                        SDL_SetGamepadSensorEnabled(g_gamepads[slot], SDL_SENSOR_ACCEL, true);
                     const char* name = SDL_GetGamepadName(g_gamepads[slot]);
                     log("hid: gamepad slot %zu connected: %s (type %d)", slot,
                         name ? name : "Controller", int(SDL_GetGamepadType(g_gamepads[slot])));
@@ -2048,6 +2053,33 @@ static PlayerInputs sample_players_uncached() {
                 g_devices[i].player_shown = want[i];
                 SDL_SetGamepadPlayerIndex(g_gamepads[i], want[i]);
             }
+        constexpr float kInvTwoPi = 0.15915494309f;
+        constexpr float kInvG = 1.0f / 9.80665f;
+        for (size_t player = 0; player < 4; ++player) {
+            const int slot = result.slots[player];
+            if (slot < 0 || slot >= 4) continue;
+            SixAxisState& sa = result.sixaxis[player];
+            for (int dev : members[size_t(slot)].device) {
+                if (dev < 0 || size_t(dev) >= kMaxDevices || !g_gamepads[size_t(dev)]) continue;
+                SDL_Gamepad* pad = g_gamepads[size_t(dev)];
+                float gyro_rad[3]{}, accel_ms2[3]{};
+                if (SDL_GamepadSensorEnabled(pad, SDL_SENSOR_GYRO) &&
+                    SDL_GetGamepadSensorData(pad, SDL_SENSOR_GYRO, gyro_rad, 3)) {
+                    sa.gyro[0] = gyro_rad[0] * kInvTwoPi;
+                    sa.gyro[1] = -gyro_rad[2] * kInvTwoPi;
+                    sa.gyro[2] = gyro_rad[1] * kInvTwoPi;
+                    sa.connected = true;
+                }
+                if (SDL_GamepadSensorEnabled(pad, SDL_SENSOR_ACCEL) &&
+                    SDL_GetGamepadSensorData(pad, SDL_SENSOR_ACCEL, accel_ms2, 3)) {
+                    sa.accel[0] = -accel_ms2[0] * kInvG;
+                    sa.accel[1] = accel_ms2[2] * kInvG;
+                    sa.accel[2] = -accel_ms2[1] * kInvG;
+                    sa.connected = true;
+                }
+                if (sa.connected) break;
+            }
+        }
     }
     return result;
 }
@@ -2178,6 +2210,12 @@ void read_pad_player(unsigned player, PadState& p) {
         if (overlay::enabled()) overlay::filter_pad(p);
         if (pc_menu_open()) p = {};
     } else if (overlay::is_open() || overlay::wants_keyboard() || pc_menu_open()) p = {};
+}
+bool read_sixaxis(unsigned player, SixAxisState& out) {
+    out = {};
+    if (player >= 4 || pc_menu_open()) return false;
+    out = sample_players().sixaxis[player];
+    return out.connected;
 }
 ButtonPromptConfig button_prompt_config() {
     const PlayerInputs inputs = sample_players();

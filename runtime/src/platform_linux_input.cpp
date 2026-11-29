@@ -50,6 +50,7 @@ std::array<std::atomic<int>, overlay::kControlCount> g_key_binding{};
 std::array<std::array<std::atomic<int>, overlay::kControlCount>, 4> g_pad_binding{};
 std::array<std::atomic<int>, 4> g_assignments{};
 std::array<int, 4> g_player_slots{{0, -1, -1, -1}};
+std::array<SixAxisState, 4> g_sixaxis{};
 std::array<int, 4> g_pad_styles{};
 std::atomic<int> g_button_icons{0};
 std::atomic<int> g_controller_preset{1};
@@ -259,6 +260,14 @@ void read_pad(PadState& p) {
     }
     input_script(p);
     overlay::filter_pad(p);  // controller navigation of the menu; the game sees nothing while it is open
+}
+
+bool read_sixaxis(unsigned player, SixAxisState& out) {
+    out = {};
+    if (player >= 4) return false;
+    std::lock_guard lk(g_pad_lock);
+    out = g_sixaxis[player];
+    return out.connected;
 }
 
 std::array<std::string, 4> controller_names() {
@@ -486,6 +495,7 @@ bool handle_event(const SDL_Event& e) {
 void sample_input() {
     PadState p;
     std::array<PadState, 4> players{}, physical_pads{};
+    std::array<SixAxisState, 4> sixaxis{}, physical_sixaxis{};
     std::array<bool, 4> connected{}, pad_connected{};
     std::array<int, 4> player_slots{{-1, -1, -1, -1}};
     std::array<int, 4> pad_styles{};
@@ -506,7 +516,16 @@ void sample_input() {
             bool known = false;
             for (auto* open : g_gamepads) if (open && SDL_GetGamepadID(open) == ids[i]) known = true;
             if (known) continue;
-            for (auto& open : g_gamepads) if (!open) { open = SDL_OpenGamepad(ids[i]); break; }
+            for (auto& open : g_gamepads) if (!open) {
+                open = SDL_OpenGamepad(ids[i]);
+                if (open) {
+                    if (SDL_GamepadHasSensor(open, SDL_SENSOR_GYRO))
+                        SDL_SetGamepadSensorEnabled(open, SDL_SENSOR_GYRO, true);
+                    if (SDL_GamepadHasSensor(open, SDL_SENSOR_ACCEL))
+                        SDL_SetGamepadSensorEnabled(open, SDL_SENSOR_ACCEL, true);
+                }
+                break;
+            }
         }
         SDL_free(ids);
     }
@@ -556,6 +575,24 @@ void sample_input() {
         q.ly = axis(SDL_GAMEPAD_AXIS_LEFTY, true, dz_l);  // SDL: down is positive; Horizon: up is positive
         q.rx = axis(SDL_GAMEPAD_AXIS_RIGHTX, false, dz_r);
         q.ry = axis(SDL_GAMEPAD_AXIS_RIGHTY, true, dz_r);
+        constexpr float kInvTwoPi = 0.15915494309f;
+        constexpr float kInvG = 1.0f / 9.80665f;
+        SixAxisState& sa = physical_sixaxis[slot];
+        float gyro_rad[3]{}, accel_ms2[3]{};
+        if (SDL_GamepadSensorEnabled(pad, SDL_SENSOR_GYRO) &&
+            SDL_GetGamepadSensorData(pad, SDL_SENSOR_GYRO, gyro_rad, 3)) {
+            sa.gyro[0] = gyro_rad[0] * kInvTwoPi;
+            sa.gyro[1] = -gyro_rad[2] * kInvTwoPi;
+            sa.gyro[2] = gyro_rad[1] * kInvTwoPi;
+            sa.connected = true;
+        }
+        if (SDL_GamepadSensorEnabled(pad, SDL_SENSOR_ACCEL) &&
+            SDL_GetGamepadSensorData(pad, SDL_SENSOR_ACCEL, accel_ms2, 3)) {
+            sa.accel[0] = -accel_ms2[0] * kInvG;
+            sa.accel[1] = accel_ms2[2] * kInvG;
+            sa.accel[2] = -accel_ms2[1] * kInvG;
+            sa.connected = true;
+        }
     }
     }
     // Keyboard: WASD / arrows move the stick; the 16 actions follow their bindings (defaults: Space A, Shift B, J X,
@@ -616,12 +653,15 @@ void sample_input() {
             }
         }
     }
+    for (size_t i = 0; i < 4; ++i)
+        if (player_slots[i] >= 0 && player_slots[i] < 4) sixaxis[i] = physical_sixaxis[size_t(player_slots[i])];
     p = players[0];
     std::lock_guard lk(g_pad_lock);
     g_pad = p;
     players[0] = p;
     g_players = players;
     g_player_slots = player_slots;
+    g_sixaxis = sixaxis;
     g_pad_styles = pad_styles;
     for (size_t i = 0; i < connected.size(); ++i)
         if (g_connected[i] != connected[i])
