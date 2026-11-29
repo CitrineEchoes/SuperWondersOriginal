@@ -74,7 +74,7 @@ std::string read_line(const fs::path& p, const char* key) {  // "key value" line
     return {};
 }
 
-// ---- launcher.ini: what the player picked (in the data root) ----
+// ---- launcher.ini: what the player picked (in the data root, plus user-level fallback across updates) ----
 struct Config {
     std::string exefs, romfs;
     int romfs_copy = 1;  // 1 copy the RomFS into the data root (the default, as Savage Wind does), 0 use it in place
@@ -82,18 +82,79 @@ struct Config {
 
 fs::path config_path() { return u8(plat::data_root()) / "launcher.ini"; }
 
-Config load_config() {
-    Config c;
-    std::ifstream f(config_path());
+fs::path user_config_path() {
+#if defined(_WIN32)
+    if (const wchar_t* base = _wgetenv(L"LOCALAPPDATA"); base && *base)
+        return fs::path(base) / L"SuperWonders" / L"launcher.ini";
+    if (const wchar_t* base = _wgetenv(L"APPDATA"); base && *base)
+        return fs::path(base) / L"SuperWonders" / L"launcher.ini";
+    if (const wchar_t* home = _wgetenv(L"USERPROFILE"); home && *home)
+        return fs::path(home) / L"AppData" / L"Local" / L"SuperWonders" / L"launcher.ini";
+    return {};
+#else
+    if (const char* xdg = std::getenv("XDG_CONFIG_HOME"); xdg && *xdg)
+        return u8(xdg) / "superwonders" / "launcher.ini";
+    if (const char* home = std::getenv("HOME"); home && *home)
+        return u8(home) / ".config" / "superwonders" / "launcher.ini";
+    return {};
+#endif
+}
+
+struct StoredLauncherIni {
+    Config cfg;
+    std::string output;
+    bool exists = false;
+};
+
+StoredLauncherIni read_ini_file(const fs::path& path) {
+    StoredLauncherIni out;
+    if (path.empty()) return out;
+    std::ifstream f(path);
+    if (!f) return out;
+    out.exists = true;
     std::string line;
     while (std::getline(f, line)) {
         if (!line.empty() && line.back() == '\r') line.pop_back();
         auto eq = line.find('=');
         if (eq == std::string::npos) continue;
         std::string k = line.substr(0, eq), v = line.substr(eq + 1);
-        if (k == "exefs") c.exefs = v;
-        else if (k == "romfs") c.romfs = v;
-        else if (k == "romfs_copy") c.romfs_copy = v != "0";
+        if (k == "exefs") out.cfg.exefs = v;
+        else if (k == "romfs") out.cfg.romfs = v;
+        else if (k == "romfs_copy") out.cfg.romfs_copy = v != "0";
+        else if (k == "output") out.output = v;
+    }
+    return out;
+}
+
+bool dir_exists(const std::string& p) {
+    std::error_code ec;
+    return !p.empty() && fs::is_directory(u8(p), ec);
+}
+
+void save_user_config(const Config& c, const std::string* output_override = nullptr) {
+    const fs::path up = user_config_path();
+    if (up.empty()) return;
+    std::error_code ec;
+    fs::create_directories(up.parent_path(), ec);
+    StoredLauncherIni prev = read_ini_file(up);
+    std::string out_dir = output_override ? *output_override
+                                          : (plat::data_root() != plat::default_data_root() ? plat::data_root() : prev.output);
+    const std::string exefs = !c.exefs.empty() ? c.exefs : prev.cfg.exefs;
+    const std::string romfs = !c.romfs.empty() ? c.romfs : prev.cfg.romfs;
+    std::ofstream f(up, std::ios::trunc);
+    if (!f) return;
+    f << "exefs=" << exefs << "\nromfs=" << romfs << "\nromfs_copy=" << c.romfs_copy
+      << "\noutput=" << out_dir << "\n";
+}
+
+Config load_config() {
+    const StoredLauncherIni local = read_ini_file(config_path());
+    Config c = local.cfg;
+    const StoredLauncherIni user = read_ini_file(user_config_path());
+    if (user.exists) {
+        if (c.exefs.empty() && dir_exists(user.cfg.exefs)) c.exefs = user.cfg.exefs;
+        if (c.romfs.empty() && dir_exists(user.cfg.romfs)) c.romfs = user.cfg.romfs;
+        if (!local.exists) c.romfs_copy = user.cfg.romfs_copy;
     }
     return c;
 }
@@ -102,6 +163,7 @@ void save_config(const Config& c) {
     plat::make_dirs(plat::data_root());
     std::ofstream f(config_path(), std::ios::trunc);
     f << "exefs=" << c.exefs << "\nromfs=" << c.romfs << "\nromfs_copy=" << c.romfs_copy << "\n";
+    save_user_config(c);
 }
 
 // ---- the game-build kit: tools/setup_game.py and a Python to run it ----
@@ -546,6 +608,9 @@ void apply_output_folder(const std::string& dir) {
     plat::reload_pc_settings();
     const Config next = load_config();
     if (!next.exefs.empty() || !next.romfs.empty()) g->config = next;
+    const std::string remembered_out =
+        plat::data_root() != plat::default_data_root() ? plat::data_root() : std::string{};
+    save_user_config(g->config, &remembered_out);
     if (g->job.result > 0) g->job.result = -1;
     refresh_status();
     if (g->status.ready == Ready::Yes) {
@@ -692,8 +757,13 @@ std::string home_folder() {
 
 void browse_open(int which) {
     const std::string& now = which == 1 ? g->config.exefs : which == 2 ? g->config.romfs : plat::data_root();
+    const std::string& sibling = which == 1 ? g->config.romfs : which == 2 ? g->config.exefs : std::string{};
     std::error_code ec;
-    std::string start = !now.empty() && fs::is_directory(u8(now), ec) ? str(u8(now).parent_path()) : home_folder();
+    std::string start = !now.empty() && fs::is_directory(u8(now), ec)
+                            ? str(u8(now).parent_path())
+                            : (!sibling.empty() && fs::is_directory(u8(sibling), ec)
+                                   ? str(u8(sibling).parent_path())
+                                   : home_folder());
     g->browse = which, g->browse_dir = start, g->browse_listed = "\x01", g->browse_inspected = "\x01";
     rows::focus_first();
     log("launcher: folder browser for the %s, from %s",
@@ -2153,6 +2223,19 @@ void run() {
     static State state;
     g = &state;
     g->kit = find_kit();
+    // Restore remembered custom Output folder when running from a freshly extracted release folder.
+    if (const char* env_root = std::getenv("NX_DATA_ROOT"); (!env_root || !*env_root)) {
+        const std::string def = plat::default_data_root();
+        std::error_code ec;
+        const bool local_empty = !fs::exists(u8(def) / "launcher.ini", ec) && !fs::exists(u8(def) / "game", ec);
+        if (plat::data_root() == def && local_empty) {
+            const StoredLauncherIni user = read_ini_file(user_config_path());
+            if (dir_exists(user.output) && plat::set_data_root(user.output)) {
+                plat::reload_pc_settings();
+                log("launcher: restored remembered output folder %s", user.output.c_str());
+            }
+        }
+    }
     g->config = load_config();
     g->config_mode = config_mode;
     refresh_status();
