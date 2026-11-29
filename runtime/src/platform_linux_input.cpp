@@ -51,6 +51,7 @@ std::array<std::array<std::atomic<int>, overlay::kControlCount>, 4> g_pad_bindin
 std::array<std::atomic<int>, 4> g_assignments{};
 std::array<int, 4> g_player_slots{{0, -1, -1, -1}};
 std::array<SixAxisState, 4> g_sixaxis{};
+std::atomic<int> g_mouse_gyro_dx{0}, g_mouse_gyro_dy{0};
 std::array<int, 4> g_pad_styles{};
 std::atomic<int> g_button_icons{0};
 std::atomic<int> g_controller_preset{1};
@@ -265,8 +266,23 @@ void read_pad(PadState& p) {
 bool read_sixaxis(unsigned player, SixAxisState& out) {
     out = {};
     if (player >= 4) return false;
-    std::lock_guard lk(g_pad_lock);
-    out = g_sixaxis[player];
+    {
+        std::lock_guard lk(g_pad_lock);
+        out = g_sixaxis[player];
+    }
+    if (player == 0 && !overlay::is_open() && !overlay::wants_mouse()) {
+        const int dx = g_mouse_gyro_dx.exchange(0, std::memory_order_relaxed);
+        const int dy = g_mouse_gyro_dy.exchange(0, std::memory_order_relaxed);
+        if (std::abs(dx) + std::abs(dy) >= 8) {
+            constexpr float kMouseGyroScale = 0.015f;
+            constexpr float kMouseAccelScale = 0.04f;
+            out.gyro[2] -= float(dx) * kMouseGyroScale;
+            out.gyro[0] -= float(dy) * kMouseGyroScale;
+            out.accel[0] += std::clamp(float(dx) * kMouseAccelScale, -2.5f, 2.5f);
+            out.accel[1] += std::clamp(float(dy) * kMouseAccelScale, -2.5f, 2.5f);
+            out.connected = true;
+        }
+    }
     return out.connected;
 }
 
@@ -475,6 +491,9 @@ bool handle_event(const SDL_Event& e) {
             if (overlay::wants_mouse() && g_window) {
                 float d = SDL_GetWindowPixelDensity(g_window);
                 overlay::mouse_move(e.motion.x * d, e.motion.y * d);
+            } else if (g_window_focused.load(std::memory_order_relaxed)) {
+                g_mouse_gyro_dx.fetch_add(int(std::lround(e.motion.xrel)), std::memory_order_relaxed);
+                g_mouse_gyro_dy.fetch_add(int(std::lround(e.motion.yrel)), std::memory_order_relaxed);
             }
             return true;
         case SDL_EVENT_MOUSE_BUTTON_DOWN:

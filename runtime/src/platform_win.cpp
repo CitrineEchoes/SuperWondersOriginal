@@ -1305,6 +1305,7 @@ static LRESULT CALLBACK wndproc(HWND h, UINT msg, WPARAM w, LPARAM l) {
     // The launcher is shown as an overlay screen while the F1 settings menu is closed. Mouse input still belongs
     // to that screen; checking is_open() here dropped every click until the in-game menu had been opened.
     if (overlay::enabled() && overlay::wants_mouse()) {
+        g_mouse_gyro_has_pos.store(false, std::memory_order_relaxed);
         switch (msg) {
             case WM_MOUSEMOVE:
                 overlay::mouse_move(float(GET_X_LPARAM(l)), float(GET_Y_LPARAM(l)));
@@ -1319,6 +1320,17 @@ static LRESULT CALLBACK wndproc(HWND h, UINT msg, WPARAM w, LPARAM l) {
                 overlay::mouse_wheel(float(GET_WHEEL_DELTA_WPARAM(w)) / float(WHEEL_DELTA));
                 return 0;
         }
+    } else if (msg == WM_MOUSEMOVE && !pc_menu_open()) {
+        static int s_last_x = 0, s_last_y = 0;
+        const int mx = GET_X_LPARAM(l), my = GET_Y_LPARAM(l);
+        if (g_mouse_gyro_has_pos.exchange(true, std::memory_order_relaxed)) {
+            g_mouse_gyro_dx.fetch_add(mx - s_last_x, std::memory_order_relaxed);
+            g_mouse_gyro_dy.fetch_add(my - s_last_y, std::memory_order_relaxed);
+        }
+        s_last_x = mx;
+        s_last_y = my;
+    } else if (msg == WM_KILLFOCUS || pc_menu_open()) {
+        g_mouse_gyro_has_pos.store(false, std::memory_order_relaxed);
     }
     if (overlay::enabled() && overlay::wants_mouse()) {
         switch (msg) {
@@ -1619,6 +1631,8 @@ static std::mutex g_gamepad_lock;
 static std::array<SDL_Gamepad*, kMaxDevices> g_gamepads{};
 static uint64_t g_last_scan_ms = 0;
 static std::array<std::atomic<uint64_t>, 4> g_pending_rumble{};
+static std::atomic<int> g_mouse_gyro_dx{0}, g_mouse_gyro_dy{0};
+static std::atomic<bool> g_mouse_gyro_has_pos{false};
 struct PlayerInputs {
     std::array<PadState, 4> players{};
     std::array<SixAxisState, 4> sixaxis{};
@@ -2215,6 +2229,19 @@ bool read_sixaxis(unsigned player, SixAxisState& out) {
     out = {};
     if (player >= 4 || pc_menu_open()) return false;
     out = sample_players().sixaxis[player];
+    if (player == 0 && !overlay::is_open() && !overlay::wants_mouse()) {
+        const int dx = g_mouse_gyro_dx.exchange(0, std::memory_order_relaxed);
+        const int dy = g_mouse_gyro_dy.exchange(0, std::memory_order_relaxed);
+        if (std::abs(dx) + std::abs(dy) >= 8) {
+            constexpr float kMouseGyroScale = 0.015f;
+            constexpr float kMouseAccelScale = 0.04f;
+            out.gyro[2] -= float(dx) * kMouseGyroScale;
+            out.gyro[0] -= float(dy) * kMouseGyroScale;
+            out.accel[0] += std::clamp(float(dx) * kMouseAccelScale, -2.5f, 2.5f);
+            out.accel[1] += std::clamp(float(dy) * kMouseAccelScale, -2.5f, 2.5f);
+            out.connected = true;
+        }
+    }
     return out.connected;
 }
 ButtonPromptConfig button_prompt_config() {
