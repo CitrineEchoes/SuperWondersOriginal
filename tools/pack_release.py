@@ -220,99 +220,239 @@ def pack_kit(kit, a):
     return kit_id
 
 
+def _rl_choice(sid, label, key, options, default, help=None, group=None, when=None, advanced=False, extra_set=None):
+    """Build a RecompLauncher choice setting entry sharing a consistent defaults/set structure."""
+    def _set_map(val):
+        m = {key: str(val)}
+        if extra_set:
+            m.update(extra_set)
+        return m
+
+    entry = {
+        "id": sid,
+        "label": label,
+        "choices": [{"label": lbl, "set": _set_map(val)} for lbl, val in options],
+        "defaults": _set_map(default),
+    }
+    if help:
+        entry["help"] = help
+    if group:
+        entry["group"] = group
+    if when:
+        entry["when"] = when
+    if advanced:
+        entry["advanced"] = True
+    return entry
+
+
+def _rl_toggle(sid, label, key, default="0", **kwargs):
+    """Build an Off/On choice setting for a 0/1 INI key."""
+    return _rl_choice(sid, label, key, [("Off", "0"), ("On", "1")], default, **kwargs)
+
+
+def _rl_slider(sid, label, key, minimum, maximum, step, default, fmt="%d", help=None, group=None, when=None, advanced=False):
+    """Build a RecompLauncher numeric slider setting entry."""
+    entry = {
+        "id": sid,
+        "label": label,
+        "slider": {"key": key, "min": minimum, "max": maximum, "step": step, "format": fmt},
+        "defaults": {key: str(default)},
+    }
+    if help:
+        entry["help"] = help
+    if group:
+        entry["group"] = group
+    if when:
+        entry["when"] = when
+    if advanced:
+        entry["advanced"] = True
+    return entry
+
+
 def recomplauncher_json(version):
     """RecompLauncher's setup profile (docs/DEVELOPERS.md there): it starts our setup headless with the player's
     folder, then starts the program to play. The program's own launcher stays out of the way (--play)."""
     exe = f"{GAME}.exe" if WIN else GAME
+    lib_name = f"{GAME}_game.dll" if WIN else f"lib{GAME}_game.so"
     if WIN:
         prepare_program = ["game-build/python/python.exe"]
-        prepare_args = ["-u", "game-build/setup_game.py", "setup", "--exefs", "{game}/exefs",
-                        "--romfs", "{game}/romfs", "--data-root", "{install}/data"]
+        prepare_args = ["-u", "game-build/setup_game.py", "setup", "--exefs", "{input:game}/exefs",
+                        "--romfs", "{input:game}/romfs", "--data-root", "{install}/data"]
         start_program = [exe]
     else:
         appimage = f"SuperWonders-v{version}-Linux-x64.AppImage"
         # RecompLauncher prefers the AppImage when present; an extracted tarball falls back
         # to the included setup runner and native executable.
         prepare_program = [appimage, "game-build/recomp-setup"]
-        prepare_args = ["--recomp-prepare", "--exefs", "{game}/exefs", "--romfs", "{game}/romfs",
+        prepare_args = ["--recomp-prepare", "--exefs", "{input:game}/exefs", "--romfs", "{input:game}/romfs",
                         "--data-root", "{install}/data"]
         start_program = [appimage, exe]
+
+    settings = [
+        # Video
+        _rl_toggle("fullscreen", "Full screen", "fullscreen", "0"),
+        _rl_toggle("always_on_top", "Always on top", "always_on_top", "0",
+                   help="Keeps the game window above other windows."),
+        _rl_choice("aspect_ratio", "Aspect ratio", "aspect_ratio", [
+            ("16:9 (Original)", "0"), ("21:9", "1"), ("32:9", "2"), ("16:10", "3"),
+        ], "0"),
+        _rl_choice("res", "Internal resolution", "internal_resolution", [
+            ("Original", "0"), ("360p (640x360)", "9"), ("480p (854x480)", "8"), ("540p (960x540)", "7"),
+            ("720p (1280x720)", "1"), ("900p (1600x900)", "2"), ("1080p (1920x1080)", "3"),
+            ("1440p (2560x1440)", "4"), ("4K (3840x2160)", "5"), ("Native (display)", "6"),
+        ], "0", help="What the game draws at. Original matches the console; Native uses your display resolution."),
+        _rl_choice("vsync", "V-Sync", "vsync", [
+            ("On", "0"), ("Fast", "1"), ("Adaptive", "2"), ("Off", "3"),
+        ], "1", help="Fast shows the newest frame at each refresh without tearing."),
+        _rl_choice("frame_cap", "Frame rate cap", "frame_cap",
+                   [(f"{fps} FPS", str(fps)) for fps in (30, 60, 90, 120, 144, 240)],
+                   "60", help="Higher caps require a display and PC that can sustain them."),
+        _rl_choice("upscaler", "Upscaling", "upscaler", [("Bilinear", "0"), ("FSR 1", "1")], "1"),
+        _rl_choice("fsr_sharpness", "FSR 1 sharpness", "fsr_sharpness", [
+            ("0% (Softest)", "200"), ("50%", "150"), ("100%", "100"),
+            ("150%", "50"), ("175% (Default)", "25"), ("200% (Sharpest)", "0"),
+        ], "25", when={"upscaler": "1"}, help="Sharpening strength when FSR 1 upscaling is active."),
+        _rl_choice("antialiasing", "Anti-aliasing", "antialiasing", [("Off", "0"), ("FXAA", "1"), ("SMAA", "2")], "0"),
+        _rl_choice("anisotropy", "Anisotropic filtering", "anisotropy",
+                   [("Game default", "0"), *[(f"{x}x", str(x)) for x in (2, 4, 8, 16)]], "0"),
+        _rl_choice("shadow_scale", "Shadow resolution", "shadow_scale",
+                   [("1x", "1"), ("2x", "2"), ("4x", "4")], "1",
+                   help="Multiplies shadow map resolution (2x/4x smooths jagged shadow edges). Applies after restarting."),
+        _rl_toggle("hdr", "HDR output", "hdr", "0",
+                   help="Sends the picture in HDR (requires OS HDR enabled for your display). Applies after restarting."),
+
+        # Audio
+        _rl_slider("volume", "Volume", "volume", 0, 200, 5, "100", group="Audio",
+                   help="Master audio volume percentage (0% to 200%)."),
+        _rl_toggle("muted", "Mute audio", "muted", "0", group="Audio"),
+        _rl_toggle("mute_in_background", "Mute in background", "mute_in_background", "0", group="Audio",
+                   help="Automatically mutes game audio when the window loses focus."),
+        _rl_choice("audio_mode", "Audio output", "audio_mode", [
+            ("Stereo", "0"), ("Mono", "1"), ("5.1 Surround (PCM)", "2"),
+        ], "0", group="Audio", help="5.1 PCM Surround requires restarting the game."),
+        _rl_slider("stereo_separation", "Stereo separation", "stereo_separation", 0, 100, 5, "100",
+                   group="Audio", when={"audio_mode": "0"},
+                   help="Controls how wide sound effects are panned between left and right speakers."),
+
+        # Controls
+        _rl_choice("controller_preset", "Controller layout", "controller_preset", [
+            ("Nintendo (A right, B bottom)", "1"), ("Xbox / DualSense (A bottom, B right)", "0"),
+        ], "1", group="Controls"),
+        _rl_choice("button_icons", "Button icons", "button_icons", [
+            ("Automatic", "0"), ("Nintendo", "1"), ("Xbox", "2"), ("PlayStation", "3"),
+        ], "0", group="Controls", help="Applies after restarting the game."),
+        _rl_slider("rumble", "Controller rumble", "rumble", 0, 100, 10, "100", group="Controls",
+                   help="Controller vibration strength percentage."),
+        _rl_toggle("keyboard_separate", "Separate keyboard player", "keyboard_separate", "0", group="Controls",
+                   help="Assigns the keyboard to Player 1 and starts controllers at Player 2."),
+
+        # Language & Interface
+        _rl_choice("game_language", "Game language", "game_language", [
+            ("English", "0"), ("Italiano", "1"), ("Deutsch", "2"), ("Français", "3"),
+            ("Português (Brasil)", "4"), ("Español", "5"), ("한국어", "6"), ("日本語", "7"),
+            ("Nederlands", "8"), ("Русский", "9"), ("Simplified Chinese", "10"),
+            ("Traditional Chinese", "11"), ("Português", "12"), ("Español (Latinoamérica)", "13"),
+            ("Français (Canada)", "14"), ("English (UK)", "15"), ("Thai", "16"), ("Polski", "17"),
+        ], "0", group="Language & Interface", extra_set={"game_language_version": "2"}),
+        _rl_choice("language", "Menu language", "language", [
+            ("English", "0"), ("Italiano", "1"), ("Deutsch", "2"), ("Français", "3"),
+            ("Español", "4"), ("한국어", "5"), ("日本語", "6"), ("العربية", "7"),
+            ("Русский", "8"), ("Türkçe", "9"), ("Nederlands", "10"), ("简体中文", "11"), ("繁體中文", "12"),
+        ], "0", group="Language & Interface", help="Language used for the in-game F1 quick settings menu."),
+        _rl_choice("theme", "Overlay theme", "theme", [
+            ("Obsidian", "0"), ("Cobalt", "1"), ("Emerald", "2"), ("Amber", "3"), ("Crimson", "4"),
+        ], "0", group="Language & Interface"),
+
+        # Overlay & Speedrun
+        _rl_toggle("metrics_enabled", "Metrics overlay", "metrics_enabled", "0", group="Overlay & Speedrun"),
+        _rl_choice("overlay_position", "Metrics overlay position", "overlay_position", [
+            ("Top left", "0"), ("Top right", "1"), ("Bottom left", "2"), ("Bottom right", "3"),
+        ], "0", group="Overlay & Speedrun", when={"metrics_enabled": "1"}),
+        _rl_toggle("speedrun_timer", "Speedrun timer", "speedrun_timer", "0", group="Overlay & Speedrun"),
+        _rl_choice("speedrun_timer_mode", "Speedrun timer mode", "speedrun_timer_mode", [
+            ("IGT", "0"), ("RTA", "1"), ("IGT + RTA", "2"),
+        ], "0", group="Overlay & Speedrun", when={"speedrun_timer": "1"}),
+        _rl_choice("speedrun_timer_position", "Speedrun timer position", "speedrun_timer_position", [
+            ("Top left", "0"), ("Top center", "1"), ("Top right", "2"),
+            ("Bottom left", "3"), ("Bottom center", "4"), ("Bottom right", "5"),
+        ], "2", group="Overlay & Speedrun", when={"speedrun_timer": "1"}),
+        _rl_choice("speedrun_timer_size", "Speedrun timer size", "speedrun_timer_size", [
+            ("Small", "0"), ("Normal", "1"), ("Large", "2"), ("Extra large", "3"),
+        ], "1", group="Overlay & Speedrun", when={"speedrun_timer": "1"}),
+        _rl_choice("speedrun_timer_color", "Speedrun timer color", "speedrun_timer_color", [
+            ("White", "0"), ("Gold", "1"), ("Cyan", "2"), ("Green", "3"), ("Red", "4"), ("Pink", "5"),
+        ], "0", group="Overlay & Speedrun", when={"speedrun_timer": "1"}),
+
+        # HDR calibration
+        _rl_slider("hdr_peak", "Peak brightness (nits)", "hdr_peak", 400, 4000, 50, "1000",
+                   group="HDR", advanced=True, when={"hdr": "1"}),
+        _rl_slider("hdr_paper_white", "Paper white (nits)", "hdr_paper_white", 80, 500, 5, "203",
+                   group="HDR", advanced=True, when={"hdr": "1"}),
+        _rl_choice("hdr_sdr_eotf", "SDR curve emulation", "hdr_sdr_eotf", [
+            ("sRGB (Off)", "0"), ("Gamma 2.2", "1"), ("Gamma 2.4", "2"),
+        ], "1", group="HDR", advanced=True, when={"hdr": "1"}),
+        _rl_slider("hdr_highlights", "Highlights (%)", "hdr_highlights", 0, 300, 5, "100",
+                   group="HDR", advanced=True, when={"hdr": "1"}),
+        _rl_slider("hdr_highlight_start", "Highlight start (%)", "hdr_highlight_start", 50, 300, 5, "100",
+                   group="HDR", advanced=True, when={"hdr": "1"}),
+
+        # Advanced
+        _rl_toggle("pause_in_background", "Pause in background", "pause_in_background", "0",
+                   group="Advanced", advanced=True,
+                   help="Automatically pauses the game and audio when the window loses focus."),
+        _rl_toggle("ignore_pad_in_background", "Ignore controller in background", "ignore_pad_in_background", "0",
+                   group="Advanced", advanced=True),
+        _rl_toggle("discord_rpc", "Discord Rich Presence", "discord_rpc", "1",
+                   group="Advanced", advanced=True),
+        _rl_slider("memory_limit_gb", "Memory cleanup threshold (GB)", "memory_limit_gb", 2, 32, 1, "8",
+                   group="Advanced", advanced=True),
+        _rl_toggle("lowvram", "Low VRAM", "low_vram_profile", "0",
+                   group="Advanced", advanced=True, help="For graphics cards with 4 GB or less."),
+    ]
+
+    ini_defaults = {}
+    for s in settings:
+        ini_defaults.update(s["defaults"])
+
     return {
         "$schema": "https://recomplauncher.com/schema/recomplauncher.json",
         "format": 1,
         "name": "SuperWonders",
         "repo": "vfjoo888/SuperWonders",
-        "game": {
-            "kind": "folder",
+        "inputs": [{
+            "id": "game",
+            "role": "game",
+            "formats": [{"type": "folder"}],
             "label": "Your Super Mario Bros. Wonder game files, extracted, version 1.0.0 or 1.2.1: a folder holding exefs and romfs.",
             "check": {"file": "exefs/main"},
-        },
+        }],
         "prepare": {
             "program": prepare_program,
             "args": prepare_args,
+            "done": [f"{{install}}/data/game/{lib_name}"],
             "label": "Builds the game code and the shaders from your game files (about 15 minutes, once)",
-            "timeout": 7200,
         },
         "start": {"program": start_program, "args": ["--play"], "env": {"NX_DATA_ROOT": "{install}/data"}},
         "config": [{"id": "main", "format": "ini", "file": [{"path": "{install}/data/pc-settings.ini"}],
-                    "new": {"vsync": "1", "frame_cap": "60", "upscaler": "1", "antialiasing": "0",
-                            "anisotropy": "0", "game_language": "0"}}],
-        "settings": [
-            {"id": "fullscreen", "label": "Full screen", "choices": [
-                {"label": "Off", "set": {"fullscreen": "0"}}, {"label": "On", "set": {"fullscreen": "1"}}],
-             "defaults": {"fullscreen": "0"}},
-            {"id": "res", "label": "Internal resolution", "help": "What the game draws at. Original is the console's.",
-             "choices": [{"label": "Original", "set": {"internal_resolution": "0"}},
-                         {"label": "1080p", "set": {"internal_resolution": "3"}},
-                         {"label": "1440p", "set": {"internal_resolution": "4"}},
-                         {"label": "4K", "set": {"internal_resolution": "5"}}],
-             "defaults": {"internal_resolution": "0"}},
-            {"id": "vsync", "label": "V-Sync", "help": "Fast shows the newest frame at each refresh without tearing.",
-             "choices": [{"label": "On", "set": {"vsync": "0"}}, {"label": "Fast", "set": {"vsync": "1"}},
-                         {"label": "Adaptive", "set": {"vsync": "2"}}, {"label": "Off", "set": {"vsync": "3"}}],
-             "defaults": {"vsync": "1"}},
-            {"id": "frame_cap", "label": "Frame rate cap", "help": "Higher caps require a display and PC that can sustain them.",
-             "choices": [{"label": f"{fps} FPS", "set": {"frame_cap": str(fps)}} for fps in (30, 60, 90, 120, 144, 240)],
-             "defaults": {"frame_cap": "60"}},
-            {"id": "upscaler", "label": "Upscaling", "choices": [
-                {"label": "Bilinear", "set": {"upscaler": "0"}}, {"label": "FSR 1", "set": {"upscaler": "1"}}],
-             "defaults": {"upscaler": "1"}},
-            {"id": "antialiasing", "label": "Anti-aliasing", "choices": [
-                {"label": "Off", "set": {"antialiasing": "0"}}, {"label": "FXAA", "set": {"antialiasing": "1"}}],
-             "defaults": {"antialiasing": "0"}},
-            {"id": "anisotropy", "label": "Anisotropic filtering", "choices": [
-                {"label": "Game default", "set": {"anisotropy": "0"}},
-                *[{"label": f"{x}x", "set": {"anisotropy": str(x)}} for x in (2, 4, 8, 16)]],
-             "defaults": {"anisotropy": "0"}},
-            {"id": "game_language", "label": "Game language", "choices": [
-                {"label": "English", "set": {"game_language": "0", "game_language_version": "2"}},
-                {"label": "Italiano", "set": {"game_language": "1", "game_language_version": "2"}},
-                {"label": "Deutsch", "set": {"game_language": "2", "game_language_version": "2"}},
-                {"label": "Français", "set": {"game_language": "3", "game_language_version": "2"}},
-                {"label": "Português (Brasil)", "set": {"game_language": "4", "game_language_version": "2"}},
-                {"label": "Español", "set": {"game_language": "5", "game_language_version": "2"}},
-                {"label": "한국어", "set": {"game_language": "6", "game_language_version": "2"}},
-                {"label": "日本語", "set": {"game_language": "7", "game_language_version": "2"}},
-                {"label": "Nederlands", "set": {"game_language": "8", "game_language_version": "2"}},
-                {"label": "Русский", "set": {"game_language": "9", "game_language_version": "2"}},
-                {"label": "Simplified Chinese", "set": {"game_language": "10", "game_language_version": "2"}},
-                {"label": "Traditional Chinese", "set": {"game_language": "11", "game_language_version": "2"}},
-                {"label": "Português", "set": {"game_language": "12", "game_language_version": "2"}},
-                {"label": "Español (Latinoamérica)", "set": {"game_language": "13", "game_language_version": "2"}},
-                {"label": "Français (Canada)", "set": {"game_language": "14", "game_language_version": "2"}},
-                {"label": "English (UK)", "set": {"game_language": "15", "game_language_version": "2"}},
-                {"label": "Thai", "set": {"game_language": "16", "game_language_version": "2"}},
-                {"label": "Polski", "set": {"game_language": "17", "game_language_version": "2"}}],
-             "defaults": {"game_language": "0"}},
-            {"id": "lowvram", "label": "Low VRAM", "group": "Advanced", "advanced": True,
-             "help": "For graphics cards with 4 GB or less.",
-             "choices": [{"label": "Off", "set": {"low_vram_profile": "0"}}, {"label": "On", "set": {"low_vram_profile": "1"}}],
-             "defaults": {"low_vram_profile": "0"}},
+                    "new": ini_defaults}],
+        "groups": [
+            {"id": "Audio"},
+            {"id": "Controls"},
+            {"id": "Language & Interface"},
+            {"id": "Overlay & Speedrun"},
+            {"id": "HDR", "advanced": True},
+            {"id": "Advanced", "advanced": True},
         ],
+        "settings": settings,
         "saves": ["{install}/data/user/save"],
-        "folders": {"logs": "{install}/data"},
+        "folders": {"logs": [{"path": "{install}/data"}]},
+        "actions": [{"id": "open_logs", "label": "Open log folder", "open": "logs"}],
+        "looks": {"allowed": True, "graphics": "vulkan"},
+        "system": {
+            "windows": {"version": "10", "graphics": {"vulkan": "1.3"}},
+            "linux": {"graphics": {"vulkan": "1.3"}},
+        },
         "exit_codes": {"0": "ok", "1": "SuperWonders stopped with an error: its log is data/nx.log"},
-        "requires": ["start", "settings.ini", "settings.choices", "files.folder"],
     }
 
 
