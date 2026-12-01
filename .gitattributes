@@ -1,0 +1,4 @@
+tools/linux/AppRun text eol=lf
+tools/linux/Containerfile text eol=lf
+tools/linux/*.desktop text eol=lf
+*.sh text eol=lf

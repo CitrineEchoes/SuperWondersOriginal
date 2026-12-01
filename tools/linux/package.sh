@@ -93,7 +93,7 @@ mkdir -p "$OUTDIR" && mv "$L/release/$NAME.tar.gz" "$OUTDIR/"
 APPDIR=$L/AppDir
 rm -rf "$APPDIR" && mkdir -p "$APPDIR/usr/bin" && cp -a "$L/release/SuperWonders/." "$APPDIR/usr/bin/"
 cp "$L/release/SuperWonders/recomplauncher.json" "$APPDIR/recomplauncher.json"
-cp tools/linux/AppRun "$APPDIR/" && chmod +x "$APPDIR/AppRun"
+cp tools/linux/AppRun "$APPDIR/" && sed -i 's/\r$//' "$APPDIR/AppRun" && chmod +x "$APPDIR/AppRun"
 cp tools/linux/superwonders.desktop "$APPDIR/"
 cp assets/wonder_app.svg "$APPDIR/superwonders.svg" && ln -sf superwonders.svg "$APPDIR/.DirIcon"
 "$PY" tools/pack_release.py --check-only "$APPDIR"  # (the AppDir too: nothing of this PC or of the game)
