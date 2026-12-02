@@ -348,6 +348,7 @@ std::string tar_program() { return "tar"; }
 
 // ---- the state the page shows ----
 enum class St { Off, Managed, Idle, Checking, Current, Available, Applying, Restarting, Failed };
+enum class StepKind { Preparing, Downloading, VerifyingChecksum, VerifyingSignature, Extracting, VerifyingFiles, Installing, Restarting };
 struct State {
     std::mutex lock;
     St st = St::Idle;
@@ -355,6 +356,7 @@ struct State {
     std::string managed;
     UcRelease rel{};
     std::atomic<float> progress{0};
+    StepKind step_kind = StepKind::Preparing;
     std::string step;
     std::string detail;
     std::thread worker;
@@ -367,9 +369,9 @@ struct State {
 };
 State g;
 
-void set_step(const std::string& step, const std::string& detail = "", float progress = -1.0f) {
+void set_step(StepKind kind, const std::string& detail = "", float progress = -1.0f) {
     std::lock_guard lk(g.lock);
-    g.step = step;
+    g.step_kind = kind;
     g.detail = detail;
     if (progress >= 0.0f) g.progress = progress;
 }
@@ -552,17 +554,17 @@ bool apply_now() {
     const fs::path archive = work() / rel.zip_name;
 
     // 1. download, check the checksum (and the signature, when there is a release key)
-    set_step("Downloading update...", std::string(rel.zip_name) + " (" + std::to_string(rel.zip_size >> 20) + " MB)", 0.0f);
+    set_step(StepKind::Downloading, std::string(rel.zip_name) + " (" + std::to_string(rel.zip_size >> 20) + " MB)", 0.0f);
     set(St::Applying, std::string("downloading ") + rel.zip_name);
     if (!allowed_url(rel.zip_url)) return fail("the release's file isn't on GitHub: " + std::string(rel.zip_url));
     std::string why;
     if (!http_get(rel.zip_url, nullptr, &archive, &g.progress, rel.zip_size, why)) return fail("download: " + why);
-    set_step("Verifying checksum...", std::string("Checking SHA-256 of ") + rel.zip_name, 1.0f);
+    set_step(StepKind::VerifyingChecksum, std::string("SHA-256: ") + rel.zip_name, 1.0f);
     char hex[65];
     if (!sha256_hex(archive, hex) || std::strcmp(hex, rel.digest) != 0)
         return fail("the download doesn't match its checksum: nothing was changed");
     if (const std::string key = pubkey(); !key.empty()) {
-        set_step("Verifying signature...", "Checking release ECDSA P-256 signature", 1.0f);
+        set_step(StepKind::VerifyingSignature, "ECDSA P-256", 1.0f);
         std::string sig;
         const fs::path sig_file = work() / "release.sig";
         uint8_t pub[64], s[64], h[32];
@@ -576,7 +578,7 @@ bool apply_now() {
     }
 
     // 2. unpack, and check every file against the release's own list
-    set_step("Extracting files...", rel.zip_name, 0.0f);
+    set_step(StepKind::Extracting, rel.zip_name, 0.0f);
     if (run_wait({tar_program(), "-xf", str(archive), "-C", str(work() / "staging")}) != 0)
         return fail("couldn't unpack " + std::string(rel.zip_name));
     const fs::path staged = work() / "staging" / "SuperWonders";
@@ -585,7 +587,7 @@ bool apply_now() {
     char err[256] = "";
     if (!read_text(staged / kManifest, text) || !uc_manifest_parse(text.c_str(), &next, err, sizeof err))
         return fail("the release's file list is missing or wrong: " + std::string(err));
-    set_step("Verifying files...", std::to_string(next.count) + " files", 0.0f);
+    set_step(StepKind::VerifyingFiles, std::to_string(next.count) + " files", 0.0f);
     for (int i = 0; i < next.count; i++) {
         const UcFile& f = next.files[i];
         const fs::path p = staged / u8(f.path);
@@ -594,13 +596,13 @@ bool apply_now() {
             uc_manifest_free(&next);
             return fail(std::string("a file in the release doesn't match its list: ") + f.path);
         }
-        set_step("Verifying files...", std::to_string(i + 1) + " / " + std::to_string(next.count) + " - " + f.path,
+        set_step(StepKind::VerifyingFiles, std::to_string(i + 1) + " / " + std::to_string(next.count) + " - " + f.path,
                  float(i + 1) / float(next.count));
     }
     const bool have_prev = read_text(prog() / kManifest, text) && uc_manifest_parse(text.c_str(), &prev, err, sizeof err);
 
     // 3. the swap, journalled: old files to backup/, new ones into place (files in use are renamed, which Windows allows)
-    set_step("Installing update...", std::string("Version ") + rel.version, 0.0f);
+    set_step(StepKind::Installing, std::string("Version ") + rel.version, 0.0f);
     std::ofstream journal(journal_path(), std::ios::trunc);
     std::vector<std::string> done;
     auto note = [&](char kind, const std::string& rel_path) {
@@ -633,7 +635,7 @@ bool apply_now() {
         fs::rename(staged / u8(n), to, ec);
         if (ec) ok = fail("couldn't put " + n + " in place");
         else note('n', n);
-        set_step("Installing update...", std::to_string(i + 1) + " / " + std::to_string(names.size()) + " - " + n,
+        set_step(StepKind::Installing, std::to_string(i + 1) + " / " + std::to_string(names.size()) + " - " + n,
                  float(i + 1) / float(names.size()));
     }
     // what the previous version shipped and this one doesn't: aside too (never anything the lists don't name)
@@ -653,7 +655,7 @@ bool apply_now() {
     journal << "done\n";
     journal.close();
     log("update: installed %s over %s", rel.version, NX_VERSION_STRING);
-    set_step("Restarting...", std::string("Installed ") + rel.version, 1.0f);
+    set_step(StepKind::Restarting, std::string("v") + rel.version, 1.0f);
     set(St::Restarting, std::string("installed ") + rel.version + ": restarting");
     return true;
 }
@@ -682,7 +684,10 @@ void worker(bool apply) {
         }
 #endif
 #if defined(_WIN32)
-        start_detached({str(prog() / "wonder-launcher.exe"), "--config"});
+        std::error_code ec;
+        const fs::path exe = fs::exists(prog() / "wonder-launcher.exe", ec) ? (prog() / "wonder-launcher.exe")
+                                                                            : (prog() / "wonder.exe");
+        start_detached({str(exe), "--config"});
 #else
         start_detached({str(prog() / "wonder"), "--config"});
 #endif
@@ -699,8 +704,8 @@ void start(bool apply) {
             return;
         if (apply && g.st == St::Available && g.rel.version[0] != '\0') {
             g.st = St::Applying;
-            g.step = "Preparing update...";
-            g.detail = std::string("Version ") + g.rel.version;
+            g.step_kind = StepKind::Preparing;
+            g.detail = std::string("v") + g.rel.version;
             g.progress = 0.0f;
         }
     }
@@ -900,13 +905,29 @@ void page_updates(float k) {
     const int lang = std::clamp(overlay::menu_language(), 0, 12);
     const UpdatesPageText& ut = kUpdatesText[lang];
     St st;
-    std::string msg, managed, step, detail;
+    StepKind step_kind = StepKind::Preparing;
+    std::string msg, managed, detail;
     UcRelease rel;
     {
         std::lock_guard lk(g.lock);
-        st = g.st, msg = g.message, managed = g.managed, rel = g.rel, step = g.step, detail = g.detail;
+        st = g.st, step_kind = g.step_kind, msg = g.message, managed = g.managed, rel = g.rel, detail = g.detail;
     }
     if (st == St::Applying || st == St::Restarting) {
+        static constexpr const char* kStepText[13][8] = {
+            {"Preparing update...", "Downloading update...", "Verifying checksum...", "Verifying signature...", "Extracting files...", "Verifying files...", "Installing update...", "Restarting..."},
+            {"Preparazione aggiornamento...", "Download aggiornamento...", "Verifica checksum...", "Verifica firma...", "Estrazione file...", "Verifica file...", "Installazione aggiornamento...", "Riavvio in corso..."},
+            {"Update wird vorbereitet...", "Update wird heruntergeladen...", "Prüfsumme wird überprüft...", "Signatur wird überprüft...", "Dateien werden entpackt...", "Dateien werden überprüft...", "Update wird installiert...", "Neustart..."},
+            {"Préparation de la mise à jour...", "Téléchargement de la mise à jour...", "Vérification du checksum...", "Vérification de la signature...", "Extraction des fichiers...", "Vérification des fichiers...", "Installation de la mise à jour...", "Redémarrage..."},
+            {"Preparando actualización...", "Descargando actualización...", "Verificando suma de control...", "Verificando firma...", "Extrayendo archivos...", "Verificando archivos...", "Instalando actualización...", "Reiniciando..."},
+            {"업데이트 준비 중...", "업데이트 다운로드 중...", "체크섬 확인 중...", "서명 확인 중...", "파일 압축 해제 중...", "파일 확인 중...", "업데이트 설치 중...", "다시 시작하는 중..."},
+            {"アップデートを準備中...", "アップデートをダウンロード中...", "チェックサムを確認中...", "署名を確認中...", "ファイルを展開中...", "ファイルを確認中...", "アップデートをインストール中...", "再起動中..."},
+            {"جارٍ تحضير التحديث...", "جارٍ تنزيل التحديث...", "جارٍ التحقق من المجموع الاختباري...", "جارٍ التحقق من التوقيع...", "جارٍ استخراج الملفات...", "جارٍ التحقق من الملفات...", "جارٍ تثبيت التحديث...", "جارٍ إعادة التشغيل..."},
+            {"Подготовка обновления...", "Загрузка обновления...", "Проверка контрольной суммы...", "Проверка подписи...", "Распаковка файлов...", "Проверка файлов...", "Установка обновления...", "Перезапуск..."},
+            {"Güncelleme hazırlanıyor...", "Güncelleme indiriliyor...", "Sağlama toplamı doğrulanıyor...", "İmza doğrulanıyor...", "Dosyalar çıkarılıyor...", "Dosyalar doğrulanıyor...", "Güncelleme yükleniyor...", "Yeniden başlatılıyor..."},
+            {"Update voorbereiden...", "Update downloaden...", "Controlesom verifiëren...", "Handtekening verifiëren...", "Bestanden uitpakken...", "Bestanden controleren...", "Update installeren...", "Opnieuw opstarten..."},
+            {"正在准备更新...", "正在下载更新...", "正在校验哈希...", "正在验证签名...", "正在解压文件...", "正在校验文件...", "正在安装更新...", "正在重启..."},
+            {"正在準備更新...", "正在下載更新...", "正在校驗雜湊...", "正在驗證簽章...", "正在解壓縮檔案...", "正在校驗檔案...", "正在安裝更新...", "正在重新啟動..."},
+        };
         static constexpr const char* kUpdatingTitle[13] = {
             "Updating SuperWonders...", "Aggiornamento di SuperWonders...", "SuperWonders wird aktualisiert...",
             "Mise à jour de SuperWonders...", "Actualizando SuperWonders...", "SuperWonders 업데이트 중...",
@@ -949,7 +970,8 @@ void page_updates(float k) {
         ImGui::PopFont();
 
         ImGui::Dummy({0, 8 * k});
-        const char* active_step = st == St::Restarting ? ut.restarting : (step.empty() ? "Preparing update..." : step.c_str());
+        const int idx = std::clamp(int(step_kind), 0, 7);
+        const char* active_step = st == St::Restarting ? ut.restarting : kStepText[lang][idx];
         ImGui::PushStyleColor(ImGuiCol_Text, ImGui::ColorConvertU32ToFloat4(th.text));
         ImGui::TextUnformatted(active_step);
         ImGui::PopStyleColor();

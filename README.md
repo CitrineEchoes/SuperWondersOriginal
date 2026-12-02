@@ -4,27 +4,19 @@
 > **Nintendo Switch 2 Edition Port:** A port for the Nintendo Switch 2 version of *Super Mario Bros. Wonder* is currently being developed over at **[wondershot](https://github.com/Kendoismebutmaybenot/wondershot)** — go check it out!
 > Please note that **this is not my repository/project**; for any issues, bug reports, or questions regarding it, please open an issue directly on [their repository](https://github.com/Kendoismebutmaybenot/wondershot/issues).
 
-I'm working on SuperWonders, an experimental Windows and Linux x86-64 static recompilation of *Super Mario Bros. Wonder* (Nintendo Switch, base version 1.0.0 and update 1.2.1) for native execution on PC. I started from the DKB/TOTK recompilation framework and have been adapting its runtime and graphics support for Wonder. The graphics backend uses Vulkan.
+SuperWonders is a Windows and Linux x86-64 static recompilation of *Super Mario Bros. Wonder* (Nintendo Switch, base version 1.0.0 and update 1.2.1) for native execution on PC. Built on the DKB/TOTK recompilation framework with a custom Vulkan NVN backend, it aims for high-FPS, ultrawide, and feature-complete desktop play.
 
 This repository contains source code and project documentation. It does not contain the builder package, the game, game assets, a game dump, firmware, or a compiled game. The separate Windows GUI Builder is distributed through [GitHub Releases](https://github.com/vfjoo888/SuperWonders/releases).
 
-## What I've done
+## Features
 
-- I got a Windows build running and tested it by playing in the game's tutorial area.
-- I added a first-launch shader preparation screen. It compiles the known shader program catalog before the first game frame; the current catalog contains about 12,000 programs. The Vulkan pipeline cache is saved locally for later launches. Shader variants outside the catalog can still compile the first time they are encountered, so some first-use stutter may remain.
-- I fixed the misaligned and flickering shadows I saw when changing the internal resolution, and checked the result at multiple internal resolutions in the tutorial area.
-- I added an in-game menu opened with **F1**, organized into Video, Audio, Controls, Overlay, and System sections.
-- The Video section includes window/output size, fullscreen, always-on-top, and internal-resolution options.
-- The Audio section lets me adjust game volume and select the game language. The settings menu itself is available in English, Italian, German, and French.
-- The Controls section has Xbox/DualSense and Nintendo button-layout presets. It also lets me remap keyboard keys and controller buttons. The Windows runtime includes keyboard, XInput, and DualSense input support.
-- On Windows, Switch 2 controllers (Pro Controller 2 and Joy-Con 2) connect over Bluetooth: hold the Sync button while the game runs. They play the game's HD rumble, as does a DualSense through its voice coils (see [docs/JOYCONS.md](docs/JOYCONS.md)). Switch 1 and Switch 2 Joy-Cons pair as one controller, or play alone held sideways (see [docs/JOYCONS.md](docs/JOYCONS.md)).
-- The Overlay section has separate toggles for FPS, 1% lows, game speed, and a frametime graph, with four corner-position options.
-- The System section includes a configurable memory cleanup threshold and a Low VRAM profile. Crossing the threshold asks Vulkan to release unused reusable images; it does not close the game or cap memory used by live resources, and it is not a dedicated VRAM limit. The Low VRAM profile can store decoded ASTC textures as BC3 instead of expanding them to RGBA8 when the GPU does not support ASTC. This can reduce texture memory use, with a possible image-quality tradeoff.
-- I prepared a separate Windows GUI Builder package. Users provide their own extracted ExeFS/RomFS folders.
-- I changed the Windows build so the game can be started directly from its executable, with an orange-flower application icon.
-- I added Linux x86-64 support and a launcher that can prepare the game from the user's own extracted files.
-- I added frame-rate caps up to 240 FPS, FSR 1 upscaling, FXAA, anisotropic filtering, game-language selection, and controller rumble support.
-- The recomp supports every language supported by version 1.0.0 of the game.
+- **Full 1.0.0 & 1.2.1 support & shader preparation**: Compiles the known shader program catalog before the first frame and saves the Vulkan pipeline cache locally for faster subsequent launches.
+- **13-language UI**: The launcher and **F1** in-game menu are translated into English, Italian, German, French, Spanish, Korean, Japanese, Arabic, Russian, Turkish, Dutch, Simplified Chinese, and Traditional Chinese (with bundled Noto fallback fonts), alongside full game-language selection.
+- **Video & high-FPS**: Monitor selection, fullscreen/always-on-top, internal resolution presets (including **Native**), **21:9 / 32:9 ultrawide** and **16:10** aspect ratios, **HDR** output, FSR 1, FXAA & SMAA, anisotropic filtering, shadow map scaling, and frame-rate caps up to 240 FPS with high-FPS gameplay fixes (Wonder Seeds, rail interpolation, camera tracking, gravity/trail scaling).
+- **Audio & Controls**: Volume/mute, background auto-mute/pause, Xbox/DualSense and Nintendo presets, full keyboard/controller/hotkey remapping, per-stick deadzones, 4x fast-forward, Switch 1/2 Joy-Con & Pro Controller 2 over Bluetooth, DualSense HD rumble & SixAxis gyro, and mouse-shake gyro (see [docs/JOYCONS.md](docs/JOYCONS.md)).
+- **System & Save tools**: **F2** PNG screenshots with toast, quick **Open data / screenshots / saves folder** buttons, timestamped **Back up saves** button, emulator save import, configurable memory cleanup threshold, and **Low VRAM** profile.
+- **Online & Cheats**: Nextendo Online integration and an in-game **Cheats** tab (99 lives, 999 Flower Coins, Invincibility, Moon Jump, and *Yoshi & Nabbit can take damage* — automatically disabled while Nextendo Online is active).
+- **Auto-updater**: Background update checks with a clickable top-right update banner, live update progress card, and a post-update **What's New** dialog.
 
 ## Testing and compatibility
 

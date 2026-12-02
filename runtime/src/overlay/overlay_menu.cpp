@@ -1983,8 +1983,23 @@ void system_tab(MenuContext& c, const Labels& l) {
     // (the pipeline cache is saved); progress since the game's last save is lost
     static double armed_at = -10;
     const bool armed = ImGui::GetTime() - armed_at < 4.0;
+    static constexpr const char* kQuitConfirm[13] = {
+        "Press again to quit",
+        "Premi di nuovo per uscire",
+        "Zum Beenden erneut drücken",
+        "Appuyez à nouveau pour quitter",
+        "Pulsa de nuevo para salir",
+        "종료하려면 다시 누르세요",
+        "もう一度押して終了",
+        "اضغط مرة أخرى للخروج",
+        "Нажмите ещё раз для выхода",
+        "Çıkmak için tekrar basın",
+        "Druk nogmaals om af te sluiten",
+        "再按一次退出",
+        "再按一次結束",
+    };
     rows::section(kCommon[lang][9]);
-    if (rows::action(kCommon[lang][10], armed ? "Press again to quit" : "", translated_desc(desc::quit, lang), true, armed)) {
+    if (rows::action(kCommon[lang][10], armed ? kQuitConfirm[lang] : "", translated_desc(desc::quit, lang), true, armed)) {
         if (armed) log("overlay: quit from the menu"), plat::exit_process(0);
         armed_at = ImGui::GetTime();
     }
