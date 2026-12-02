@@ -5,6 +5,9 @@
 #include "profile_image.h"
 #include "hle_net.h"
 #include "nextendo_client.h"
+#include "overlay/overlay.h"
+
+#include <nx/runtime.h>
 
 #include <algorithm>
 #include <fstream>
@@ -182,9 +185,33 @@ void account(Service& s) {
     s.cmds[150] = [](IpcCtx& c) { c.push<uint8_t>(0); return 0u; };  // IsUserAccountSwitchLocked
 }
 
+// nn::account::ResultCancelledByUser: module 124, description 1 (0x27C).
+constexpr uint32_t kAccountCancelledByUser = (1u << 9) | 124u;
+
+void hle_show_user_creator(CPU& c) {
+    log("acc: ShowUserCreator -> cancelled (create profiles in the SuperWonders launcher)");
+    overlay::notify("Create and manage profiles in the SuperWonders launcher");
+    c.x[0] = kAccountCancelledByUser;
+}
+
+void hle_show_user_selector(CPU& c) {
+    log("acc: ShowUserSelector -> current profile");
+    if (c.x[0]) {
+        st<uint64_t>(c.x[0], user().lo);
+        st<uint64_t>(c.x[0] + 8, user().hi);
+    }
+    c.x[0] = 0;
+}
+
 ServiceRegistrar r_acc_u0("acc:u0", [] { auto s = std::make_shared<Service>("acc:u0"); account(*s); return s; });
 ServiceRegistrar r_acc_u1("acc:u1", [] { auto s = std::make_shared<Service>("acc:u1"); account(*s); return s; });
 
 }  // namespace
+
+NX_HLE("_ZN2nn7account15ShowUserCreatorEv", hle_show_user_creator);
+NX_HLE("_ZN2nn7account25ShowUserCreatorForStarterEv", hle_show_user_creator);
+NX_HLE("_ZN2nn7account18ShowUserIconEditorERKNS0_3UidE", hle_show_user_creator);
+NX_HLE("_ZN2nn7account22ShowUserNicknameEditorERKNS0_3UidE", hle_show_user_creator);
+NX_HLE("_ZN2nn7account16ShowUserSelectorEPNS0_3UidERKNS0_21UserSelectionSettingsE", hle_show_user_selector);
 
 }  // namespace nx
