@@ -227,8 +227,21 @@ uint64_t monotonic_ns() {
 
 // ---- files and output -----------------------------------------------------------------------------------------
 
+// Windows _wfopen / Win32 APIs reject paths >= MAX_PATH (260) unless LongPathsEnabled is set in the registry
+// or the extended-length prefix (\\?\) is used. Normalize separators and prepend \\?\ for long absolute paths (#146).
+static std::wstring win_extended_path(const std::wstring& raw) {
+    if (raw.size() < 240 || raw.rfind(L"\\\\?\\", 0) == 0) return raw;
+    std::wstring p = std::filesystem::path(raw).lexically_normal().wstring();
+    for (wchar_t& ch : p)
+        if (ch == L'/') ch = L'\\';
+    if (p.size() < 240 || p.rfind(L"\\\\?\\", 0) == 0) return p;
+    if (p.size() >= 2 && p[0] == L'\\' && p[1] == L'\\') return L"\\\\?\\UNC\\" + p.substr(2);
+    if (p.size() >= 3 && p[1] == L':' && p[2] == L'\\') return L"\\\\?\\" + p;
+    return p;
+}
+
 FILE* fopen_utf8(const std::string& path, const char* mode) {
-    std::wstring wp = nx_u8path(path).wstring();
+    std::wstring wp = win_extended_path(nx_u8path(path).wstring());
     std::wstring wm(mode, mode + std::strlen(mode));
     return _wfopen(wp.c_str(), wm.c_str());
 }
@@ -243,7 +256,7 @@ uint64_t read_at(FILE* f, int64_t off, void* buf, uint64_t size) {
 }
 bool make_dirs(const std::string& path) {
     std::error_code ec;
-    std::filesystem::create_directories(nx_u8path(path), ec);
+    std::filesystem::create_directories(std::filesystem::path(win_extended_path(nx_u8path(path).wstring())), ec);
     return !ec;
 }
 

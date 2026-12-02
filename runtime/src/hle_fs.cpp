@@ -94,6 +94,22 @@ uint64_t g_next = 1;
 
 fs::path data_root() { return nx_u8path(plat::data_root()); }
 
+fs::path win_long_path(const fs::path& p) {
+#if defined(_WIN32)
+    const std::wstring& raw = p.native();
+    if (raw.size() < 240 || raw.rfind(L"\\\\?\\", 0) == 0) return p;
+    std::wstring n = p.lexically_normal().wstring();
+    for (wchar_t& ch : n)
+        if (ch == L'/') ch = L'\\';
+    if (n.size() < 240 || n.rfind(L"\\\\?\\", 0) == 0) return fs::path(n);
+    if (n.size() >= 2 && n[0] == L'\\' && n[1] == L'\\') return fs::path(L"\\\\?\\UNC\\" + n.substr(2));
+    if (n.size() >= 3 && n[1] == L':' && n[2] == L'\\') return fs::path(L"\\\\?\\" + n);
+    return fs::path(n);
+#else
+    return p;
+#endif
+}
+
 std::string utf8(const fs::path& p) {
     auto s = p.u8string();
     return std::string(s.begin(), s.end());
@@ -111,7 +127,7 @@ const std::vector<fs::path>& mod_roots() {
         std::vector<fs::path> mods, out;
         std::error_code ec;
         const char* aspect_profile = std::getenv("NX_ASPECT_PROFILE");
-        for (auto& e : fs::directory_iterator(data_root() / "mods", ec)) {
+        for (auto& e : fs::directory_iterator(win_long_path(data_root() / "mods"), ec)) {
             if (!e.is_directory()) continue;
             std::string name = utf8(e.path().filename());
             const bool disabled = !name.empty() && name[0] == '-';
@@ -129,7 +145,7 @@ const std::vector<fs::path>& mod_roots() {
         std::sort(mods.begin(), mods.end());
         for (const fs::path& m : mods) {
             fs::path found;
-            for (auto it = fs::recursive_directory_iterator(m, ec); it != fs::recursive_directory_iterator();
+            for (auto it = fs::recursive_directory_iterator(win_long_path(m), ec); it != fs::recursive_directory_iterator();
                  it.increment(ec)) {
                 if (it.depth() >= 3) it.disable_recursion_pending();
                 if (it->is_directory() && virtual_key(it->path().filename()) == "romfs") {
@@ -159,7 +175,7 @@ std::vector<fs::path> mod_paths(const std::string& guest) {
     std::vector<fs::path> v;
     auto [mnt, rest] = split(guest);
     if (g_rom_mounts.count(mnt))
-        for (const fs::path& r : mod_roots()) v.push_back(r / nx_u8path(rest));
+        for (const fs::path& r : mod_roots()) v.push_back(win_long_path(r / nx_u8path(rest)));
     return v;
 }
 
@@ -175,13 +191,17 @@ fs::path resolve(const std::string& guest) {
             if (logged.insert(rest).second) log("mods: %s from %s", rest.c_str(), utf8(m).c_str());
             return m;
         }
-    return it->second / nx_u8path(rest);
+    return win_long_path(it->second / nx_u8path(rest));
 }
 
 void mount(const std::string& name, const fs::path& p) {
-    fs::create_directories(p);
-    g_mounts[name] = p;
-    log("fs: mounted %s: -> %s", name.c_str(), p.string().c_str());
+    const fs::path mp = win_long_path(p);
+    fs::create_directories(mp);
+    g_mounts[name] = mp;
+    log("fs: mounted %s: -> %s", name.c_str(), mp.string().c_str());
+
+
+
 }
 
 // ---- mounts ---------------------------------------------------------------------------------------------------
