@@ -188,7 +188,7 @@ constexpr const char* kPhysical[kControlCount] = {
     "A / Cross", "B / Circle", "X / Square", "Y / Triangle", "LB / L1", "RB / R1", "LT / L2", "RT / R2",
     "Start / +", "Back / -", "L3 / LS", "R3 / RS", "D-pad Left", "D-pad Up", "D-pad Right", "D-pad Down",
 };
-constexpr int kTabs = 8;
+constexpr int kTabs = 9;
 
 namespace desc {
 constexpr const char* language = "Language of this menu.";
@@ -2012,6 +2012,10 @@ void network_tab(MenuContext& c) {
     rows::section(nl.section);
     if (rows::toggle(nl.online_toggle, &nx_on, false, nl.online_desc)) {
         nextendo::set_enabled(nx_on);
+        if (nx_on && c.settings.cheat_99_lives) {
+            c.settings.cheat_99_lives = false;
+            settings_changed(true);
+        }
         if (nx_on && c.settings.speedrun_timer) {
             c.settings.speedrun_timer = false;
             settings_changed(true);
@@ -2387,6 +2391,115 @@ void debug_tab(MenuContext& c) {
     rows::end();
 }
 
+constexpr const char* kCheatsTabNames[13] = {
+    "Cheats", "Trucchi", "Cheats", "Codes", "Trucos", "치트", "チート",
+    "رموز الغش", "Читы", "Hileler", "Cheats", "作弊", "作弊",
+};
+
+void cheats_tab(MenuContext& c) {
+    struct CheatsLabels {
+        const char* tab;
+        const char* sec_cheats;
+        const char* online_note;
+        const char* lives_99_label;
+        const char* lives_99_desc;
+    };
+    static constexpr CheatsLabels kCheatsLabels[13] = {
+        // 0: English
+        {"Cheats",
+         "Cheats",
+         "Nextendo Online is active. Disable Nextendo Online in the Network tab to enable cheats.",
+         "99 lives",
+         "Locks player lives at 99 and prevents losing lives."},
+        // 1: Italiano
+        {"Trucchi",
+         "Trucchi",
+         "Nextendo Online è attivo. Disattiva Nextendo Online nella scheda Rete per abilitare i trucchi.",
+         "99 vite",
+         "Imposta le vite a 99 ed evita di perderle quando muori."},
+        // 2: Deutsch
+        {"Cheats",
+         "Cheats",
+         "Nextendo Online ist aktiv. Deaktiviere Nextendo Online im Tab Netzwerk, um Cheats zu aktivieren.",
+         "99 Leben",
+         "Legt die Leben auf 99 fest und verhindert den Verlust von Leben."},
+        // 3: Français
+        {"Codes",
+         "Codes",
+         "Nextendo Online est actif. Désactivez Nextendo Online dans l'onglet Réseau pour activer les codes.",
+         "99 vies",
+         "Verrouille les vies du joueur à 99 et empêche d'en perdre."},
+        // 4: Español
+        {"Trucos",
+         "Trucos",
+         "Nextendo Online está activo. Desactiva Nextendo Online en la pestaña Red para activar los trucos.",
+         "99 vidas",
+         "Fija las vidas del jugador en 99 y evita perder vidas."},
+        // 5: 한국어
+        {"치트",
+         "치트",
+         "Nextendo Online이 활성화되어 있습니다. 치트를 사용하려면 네트워크 탭에서 Nextendo Online을 비활성화하세요.",
+         "목숨 99개",
+         "플레이어 목숨을 99개로 고정하고 줄어들지 않게 합니다."},
+        // 6: 日本語
+        {"チート",
+         "チート",
+         "Nextendo Online が有効です。チートを有効にするにはネットワークタブで Nextendo Online を無効にしてください。",
+         "残機99",
+         "プレイヤーの残機を99に固定し、減らないようにします。"},
+        // 7: العربية
+        {"رموز الغش",
+         "رموز الغش",
+         "Nextendo Online نشط. عطّل Nextendo Online في تبويب الشبكة لتفعيل رموز الغش.",
+         "99 حياة",
+         "يثبّت عدد أرواح اللاعب عند 99 ويمنع فقدانها."},
+        // 8: Русский
+        {"Читы",
+         "Читы",
+         "Nextendo Online активен. Отключите Nextendo Online на вкладке Сеть, чтобы включить читы.",
+         "99 жизней",
+         "Фиксирует количество жизней на 99 и не даёт их терять."},
+        // 9: Türkçe
+        {"Hileler",
+         "Hileler",
+         "Nextendo Online etkin. Hileleri etkinleştirmek için Ağ sekmesinde Nextendo Online'ı devre dışı bırakın.",
+         "99 can",
+         "Oyuncu canını 99'a sabitler ve can kaybetmeyi önler."},
+        // 10: Nederlands
+        {"Cheats",
+         "Cheats",
+         "Nextendo Online is actief. Schakel Nextendo Online uit op het tabblad Netwerk om cheats in te schakelen.",
+         "99 levens",
+         "Zet de levens op 99 en voorkomt dat je levens verliest."},
+        // 11: 简体中文
+        {"作弊",
+         "作弊",
+         "Nextendo Online 已启用。请在“网络”选项卡中禁用 Nextendo Online 以启用作弊。",
+         "99 条生命",
+         "将玩家生命锁定为 99 且不会减少。"},
+        // 12: 繁體中文
+        {"作弊",
+         "作弊",
+         "Nextendo Online 已啟用。請在「網路」分頁中停用 Nextendo Online 以啟用作弊。",
+         "99 條生命",
+         "將玩家生命鎖定為 99 且不會減少。"},
+    };
+    Settings& s = c.settings;
+    const int lang = std::clamp(s.language, 0, 12);
+    const CheatsLabels& cl = kCheatsLabels[lang];
+    const bool online_on = nextendo::status().enabled;
+    rows::begin("cheats", c.height);
+    if (online_on) rows::page_note(cl.online_note);
+    rows::section(cl.sec_cheats);
+    if (online_on) rows::disable_next();
+    bool lives_99 = online_on ? false : s.cheat_99_lives;
+    if (rows::toggle(cl.lives_99_label, &lives_99, false, cl.lives_99_desc) && !online_on) {
+        s.cheat_99_lives = lives_99;
+        settings_changed(true);
+    }
+    rows::end();
+}
+
 // The close X in the top-right corner (as Savage Wind's menu.mm: lit when hovered or selected).
 bool close_button(float k) {
     const float bx = 44 * k;
@@ -2454,7 +2567,7 @@ void draw_menu(MenuContext& c) {
 
     const int lang_idx = std::clamp(s.language, 0, 12);
     const char* names[kTabs] = {l.video, l.audio, l.controls, l.overlay, l.system, kNetworkLabels[lang_idx].tab, "Speedrun",
-                                kDebugLabels[lang_idx].tab};
+                                kDebugLabels[lang_idx].tab, kCheatsTabNames[lang_idx]};
     int current = -1;
     // Tabs follow the keyboard / controller focus: moving onto a tab with the arrows or the D-pad shows it (next
     // frame), with no Enter or A needed. The mouse still selects by clicking. Only a change of focus moves the tab: L / R
@@ -2507,7 +2620,8 @@ void draw_menu(MenuContext& c) {
                 case 4: system_tab(c, l); break;
                 case 5: network_tab(c); break;
                 case 6: speedrun_tab(c); break;
-                default: debug_tab(c); break;
+                case 7: debug_tab(c); break;
+                default: cheats_tab(c); break;
             }
             ImGui::EndChild();
             ImGui::PopStyleVar();

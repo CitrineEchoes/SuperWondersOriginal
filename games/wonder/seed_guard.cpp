@@ -30,6 +30,7 @@
 #include <nx/module.h>
 #include <nx/runtime.h>
 
+#include "overlay/overlay.h"
 #include "platform.h"
 
 namespace nx::nvn {
@@ -66,6 +67,9 @@ struct VersionLayout {
     uint64_t cluster_pose_update;
     uint64_t rail_pos_update;
     uint64_t course_frame_mgr;
+    uint64_t get_player_rest;
+    uint64_t write_player_rest;
+    uint64_t rest_scene_ptr;
 };
 
 void body_off(CPU& c);
@@ -80,11 +84,23 @@ void player_comp_calc(CPU& c);
 void cluster_trail_update(CPU& c);
 void cluster_pose_update(CPU& c);
 void rail_pos_update(CPU& c);
+void apply_cheat_99_lives(CPU& c);
+void lock_rest_mgr_99();
 
 Hook g_rail_pos_update = {"SetRailPosByGlobalCount::update_",
                           {0x39406008, 0x37080048, 0xd65f03c0, 0x14000003},
                           4,
                           rail_pos_update};
+Hook g_get_player_rest_sig = {"GetPlayerRest",
+                              {0xd10083ff, 0xa9017bfd, 0x910043fd},
+                              3,
+                              nullptr};
+Hook g_write_player_rest_sig = {"WritePlayerRest",
+                                {0xa9bd7bfd, 0xf9000bf5, 0xa9024ff4, 0x910003fd},
+                                4,
+                                nullptr};
+Fn g_get_player_rest_fn = nullptr;
+Fn g_write_player_rest_fn = nullptr;
 
 Hook g_off = {"rigid body off",
               {0xa9be7bfd, 0xf9000bf3, 0x910003fd, 0xf9400408, 0xf9400508, 0xf940fd09, 0xf9410528, 0xb4000348},
@@ -142,13 +158,14 @@ Hook g_cluster_pose_update = {"ClusterModelDrawComponent::updatePose",
                               cluster_pose_update};
 
 constexpr VersionLayout kVersions[] = {
-    {"1.0.0", 0x33326b8, 0x2b7238, 0x4d42f0, 0x16d877c, 0x16d87b4, 0x36427b0, 0x16553ac, 0x153d750, 0x6b7eb4, 0x152dfd4, 0x273868, 0x1868144, 0x1868770, 0x15d6860, 0x3630f00},
-    {"1.2.1", 0x34bbc88, 0x2dfb70, 0x4d4c28, 0x17fd50c, 0x17fd544, 0x37cf340, 0x177a76c, 0x16629bc, 0x6c55ac, 0x1653344, 0x2885a4, 0x198e0b8, 0x198e6e4, 0x16fb970, 0x37bda98},
+    {"1.0.0", 0x33326b8, 0x2b7238, 0x4d42f0, 0x16d877c, 0x16d87b4, 0x36427b0, 0x16553ac, 0x153d750, 0x6b7eb4, 0x152dfd4, 0x273868, 0x1868144, 0x1868770, 0x15d6860, 0x3630f00, 0x2f1b44, 0x2f1bb4, 0x3628398},
+    {"1.2.1", 0x34bbc88, 0x2dfb70, 0x4d4c28, 0x17fd50c, 0x17fd544, 0x37cf340, 0x177a76c, 0x16629bc, 0x6c55ac, 0x1653344, 0x2885a4, 0x198e0b8, 0x198e6e4, 0x16fb970, 0x37bda98, 0x3383f4, 0x338464, 0x37b4e00},
 };
 
 uint64_t g_rigid_body_vtable = 0;
 uint64_t g_step_info_ptr = 0;
 uint64_t g_course_frame_mgr = 0;
+uint64_t g_rest_scene_ptr = 0;
 bool g_hold_mode = false;               // NX_SEED_GUARD=60
 std::atomic<bool> g_landed{false};      // the seed has touched down since its appearance began
 std::atomic<uint64_t> g_kept{0};        // checks answered "touching" by the guard, this appearance
@@ -277,6 +294,7 @@ void anm_delta_vel_y(CPU& c) {
 }
 
 void cam_scroll_update(CPU& c) {
+    apply_cheat_99_lives(c);
     const uint64_t cam = c.x[0];
     const float ratio = current_step_ratio();
     if (!(ratio > 0.01f && ratio < 0.99f)) {
@@ -403,6 +421,7 @@ void grav_scale_update(CPU& c) {
 }
 
 void player_comp_calc(CPU& c) {
+    apply_cheat_99_lives(c);
     const uint64_t pc = c.x[0];
     const uint64_t step_info = c.x[1];
     const float ratio = step_info ? ld<float>(step_info + 4) : current_step_ratio();
@@ -574,6 +593,48 @@ void rail_pos_update(CPU& c) {
     g_rail_pos_update.game(c);
 }
 
+void lock_rest_mgr_99() {
+    if (!g_rest_scene_ptr) return;
+    const uint64_t p0 = ld<uint64_t>(g_main + g_rest_scene_ptr);
+    const uint64_t p1 = p0 ? ld<uint64_t>(p0 + 0x30) : 0;
+    const uint64_t p2 = p1 ? ld<uint64_t>(p1 + 0x8) : 0;
+    const uint64_t p3 = p2 ? ld<uint64_t>(p2 + 0x8) : 0;
+    const uint64_t p4 = p3 ? ld<uint64_t>(p3) : 0;
+    const uint64_t p5 = p4 ? ld<uint64_t>(p4 + 0x118) : 0;
+    const uint64_t rest_mgr = p5 ? ld<uint64_t>(p5 + 0x18) : 0;
+    if (rest_mgr) {
+        st<uint32_t>(rest_mgr + 0xec, 99u);
+        st<uint32_t>(rest_mgr + 0xf0, 99u);
+        st<uint32_t>(rest_mgr + 0xf4, 99u);
+        st<uint32_t>(rest_mgr + 0xf8, 99u);
+        st<uint32_t>(rest_mgr + 0x118, 99u);
+        st<uint32_t>(rest_mgr, 99u);
+    }
+}
+
+void apply_cheat_99_lives(CPU& c) {
+    if (!overlay::cheat_99_lives()) return;
+    lock_rest_mgr_99();
+    if (g_get_player_rest_fn && g_write_player_rest_fn) {
+        CPU tmp = c;
+        tmp.x[0] = 1;
+        g_get_player_rest_fn(tmp);
+        CPU tmp0 = c;
+        tmp0.x[0] = 0;
+        g_get_player_rest_fn(tmp0);
+        const uint32_t r1 = uint32_t(tmp.x[0]);
+        const uint32_t r0 = uint32_t(tmp0.x[0]);
+        if (r1 < 99u || r0 < 99u) {
+            CPU w = c;
+            w.x[0] = 99;
+            g_write_player_rest_fn(w);
+            static std::atomic<int> logs{0};
+            if (logs.fetch_add(1, std::memory_order_relaxed) < 8)
+                log("wonder: 99-lives cheat locked lives (%u/%u -> 99)", r0, r1);
+        }
+    }
+}
+
 bool matches(uint64_t offset, const Hook& h) {
     const ModuleInfo* main = game_lib().main;
     if (!main || offset + sizeof(uint32_t) * h.code_words > main->text_size || (offset & 3u) != 0) return false;
@@ -622,6 +683,17 @@ void seed_guard_init() {
         g_course_frame_mgr = v.course_frame_mgr;
         if (v.rail_pos_update && install(v.rail_pos_update, g_rail_pos_update))
             log("wonder: high-FPS SetRailPosByGlobalCount interpolation fix on (%s)", v.version);
+        g_rest_scene_ptr = v.rest_scene_ptr;
+        const LoadedModule* m = module_at(g_main);
+        if (m && v.get_player_rest && matches(v.get_player_rest, g_get_player_rest_sig))
+            g_get_player_rest_fn = m->table[v.get_player_rest / 4];
+        if (m && v.write_player_rest && matches(v.write_player_rest, g_write_player_rest_sig))
+            g_write_player_rest_fn = m->table[v.write_player_rest / 4];
+        if (g_get_player_rest_fn && g_write_player_rest_fn && g_rest_scene_ptr)
+            log("wonder: 99-lives cheat ready (%s)", v.version);
+        else
+            log("wonder: 99-lives cheat partial (%s: get=%d write=%d)", v.version, int(g_get_player_rest_fn != nullptr),
+                int(g_write_player_rest_fn != nullptr));
         break;
     }
 
@@ -647,6 +719,7 @@ void seed_guard_init() {
 
 // Each present (game.cpp): ends a hold that has lasted too long (the seed taken by something else, or gone).
 void seed_guard_tick(uint64_t now_ns) {
+    if (overlay::cheat_99_lives()) lock_rest_mgr_99();
     const uint64_t since = g_since_ns.load();
     if (since && now_ns - since > kHoldMaxNs) release("not seen landing (3 s)");
 }

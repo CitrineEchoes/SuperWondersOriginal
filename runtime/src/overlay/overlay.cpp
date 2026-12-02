@@ -431,6 +431,8 @@ void set_aspect_ratio(int ratio) {
 
 bool low_vram_profile() { return g_settings.low_vram_profile; }
 
+bool cheat_99_lives() { return g_settings.cheat_99_lives && !nextendo::status().enabled; }
+
 void set_low_vram_profile(bool on) {
     g_settings.low_vram_profile = on;
     settings_changed(true);

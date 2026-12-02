@@ -110,6 +110,8 @@ bool load_settings(const std::string& path, Settings& s) {
         else if (std::sscanf(l, "controller_custom_mask=%u", &u) == 1) s.controller_custom_mask = u;
         else if (std::sscanf(l, "title_quit_button=%d", &v) == 1)
             s.title_quit_button = std::clamp(v, 0, int(kControlCount) - 1);
+        else if (std::sscanf(l, "cheat_99_lives=%d", &v) == 1) s.cheat_99_lives = v != 0;
+        else if (std::sscanf(l, "cheat_999_lives=%d", &v) == 1) s.cheat_99_lives = v != 0;
         else {
             int index = -1, binding = -1, slot = -1;
             unsigned mask = 0;
@@ -158,6 +160,7 @@ void save_settings(const std::string& path, const Settings& s) {
       << "\ndiscord_rpc=" << s.discord_rpc
       << "\nkeyboard_separate=" << s.keyboard_separate
       << "\nmouse_gyro=" << s.mouse_gyro
+      << "\ncheat_99_lives=" << s.cheat_99_lives
       << "\ncontroller_preset=" << s.controller_preset << "\nbutton_icons=" << s.button_icons
       << "\nmetrics_enabled=" << s.metrics_enabled
       << "\nmetric_fps=" << s.metric_fps << "\nmetric_one_percent_low=" << s.metric_one_percent_low

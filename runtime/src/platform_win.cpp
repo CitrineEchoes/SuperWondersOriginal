@@ -425,6 +425,7 @@ static overlay::Settings to_overlay(const PcMenuState& s) {
     o.player_devices = s.player_devices, o.pad_bindings = s.pad_bindings, o.pad_custom_mask = s.pad_custom_mask, o.pad_presets = s.pad_presets;
     o.keyboard_separate = s.keyboard_separate;
     o.mouse_gyro = s.mouse_gyro;
+    o.cheat_99_lives = s.cheat_99_lives;
     o.controller_preset = s.controller_preset, o.button_icons = s.button_icons, o.muted = s.muted,
         o.mute_in_background = s.mute_in_background, o.pause_in_background = s.pause_in_background,
         o.ignore_pad_in_background = s.ignore_pad_in_background, o.fullscreen = s.fullscreen;
@@ -457,6 +458,7 @@ static PcMenuState from_overlay(const overlay::Settings& o) {
     s.player_devices = o.player_devices, s.pad_bindings = o.pad_bindings, s.pad_custom_mask = o.pad_custom_mask, s.pad_presets = o.pad_presets;
     s.keyboard_separate = o.keyboard_separate;
     s.mouse_gyro = o.mouse_gyro;
+    s.cheat_99_lives = o.cheat_99_lives;
     s.controller_preset = o.controller_preset, s.button_icons = o.button_icons, s.muted = o.muted,
         s.mute_in_background = o.mute_in_background, s.pause_in_background = o.pause_in_background,
         s.ignore_pad_in_background = o.ignore_pad_in_background, s.fullscreen = o.fullscreen;
@@ -636,7 +638,8 @@ static void write_pc_settings_file(const std::filesystem::path& path, const PcMe
          << "\nhdr_contrast=" << s.hdr_contrast << "\nhdr_shadows=" << s.hdr_shadows
          << "\nhdr_saturation=" << s.hdr_saturation
          << "\nhdr_highlight_saturation=" << s.hdr_highlight_saturation << '\n';
-    file << "keyboard_separate=" << s.keyboard_separate << "\nmouse_gyro=" << s.mouse_gyro << '\n';
+    file << "keyboard_separate=" << s.keyboard_separate << "\nmouse_gyro=" << s.mouse_gyro
+         << "\ncheat_99_lives=" << s.cheat_99_lives << '\n';
     for (size_t slot = 0; slot < 4; ++slot) {
         file << "player_device_" << slot << '=' << s.player_devices[slot] << '\n';
         file << "pad_deadzone_l_" << slot << '=' << std::clamp(s.pad_left_deadzones[slot], 0, 34) << '\n';
@@ -709,6 +712,8 @@ static bool parse_pc_settings_file(const std::filesystem::path& ini_path, PcMenu
         else if (std::sscanf(line.c_str(), "discord_rpc=%d", &value) == 1) state.discord_rpc = value != 0;
         else if (std::sscanf(line.c_str(), "keyboard_separate=%d", &value) == 1) state.keyboard_separate = value != 0;
         else if (std::sscanf(line.c_str(), "mouse_gyro=%d", &value) == 1) state.mouse_gyro = value != 0;
+        else if (std::sscanf(line.c_str(), "cheat_99_lives=%d", &value) == 1) state.cheat_99_lives = value != 0;
+        else if (std::sscanf(line.c_str(), "cheat_999_lives=%d", &value) == 1) state.cheat_99_lives = value != 0;
         else if (std::sscanf(line.c_str(), "controller_preset=%d", &value) == 1) {
             state.controller_preset = std::clamp(value, 0, 1);
             state.pad_presets[0] = state.controller_preset;
