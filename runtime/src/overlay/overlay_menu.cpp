@@ -6,6 +6,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <ctime>
+#include <filesystem>
 #include <iterator>
 
 #include "imgui.h"
@@ -19,6 +21,7 @@
 #include "nextendo_client.h"
 #include "platform.h"
 #include "svc_am.h"
+#include "user_profiles.h"
 
 namespace nx::nvn {
 bool hdr_output();  // nvn_vk.cpp: the swapchain is scRGB (HDR output is active)
@@ -1853,6 +1856,91 @@ void system_tab(MenuContext& c, const Labels& l) {
             const std::string dir = plat::data_root() + "/screenshots";
             plat::make_dirs(dir);
             plat::open_folder(dir);
+        }
+        constexpr const char* kSaveActionsText[13][7] = {
+            {"Open saves folder", "Opens the active profile's save folder in your file manager.",
+             "Back up saves", "Creates a timestamped backup copy of the active profile's save folder.",
+             "Save backup created.", "No save files found to back up.", "Could not back up saves."},
+            {"Apri cartella salvataggi", "Apre la cartella salvataggi del profilo attivo.",
+             "Backup rapido salvataggi", "Crea una copia di backup con data e ora dei salvataggi attivi.",
+             "Backup dei salvataggi creato.", "Nessun salvataggio trovato da copiare.", "Impossibile creare il backup dei salvataggi."},
+            {"Speicherordner öffnen", "Öffnet den Speicherordner des aktiven Profils im Dateimanager.",
+             "Spielstände sichern", "Erstellt eine Sicherungskopie mit Zeitstempel vom aktiven Speicherordner.",
+             "Sicherung erstellt.", "Keine Speicherdateien zum Sichern gefunden.", "Sicherung fehlgeschlagen."},
+            {"Ouvrir le dossier des sauvegardes", "Ouvre le dossier de sauvegarde du profil actif.",
+             "Sauvegarder les données", "Crée une copie de sauvegarde horodatée du dossier de sauvegarde actif.",
+             "Sauvegarde créée.", "Aucun fichier de sauvegarde trouvé.", "Impossible de créer la sauvegarde."},
+            {"Abrir carpeta de partidas", "Abre la carpeta de guardado del perfil activo.",
+             "Copia rápida de partidas", "Crea una copia de seguridad con fecha y hora de la carpeta de guardado.",
+             "Copia de seguridad creada.", "No se encontraron archivos de guardado.", "No se pudo crear la copia de seguridad."},
+            {"저장 폴더 열기", "활성 프로필의 저장 폴더를 파일 관리자에서 엽니다.",
+             "저장 데이터 백업", "활성 프로필 저장 폴더의 타임스탬프 백업 사본을 만듭니다.",
+             "저장 백업을 만들었습니다.", "백업할 저장 파일이 없습니다.", "저장 데이터를 백업할 수 없습니다."},
+            {"セーブフォルダーを開く", "現在のプロファイルのセーブフォルダーを開きます。",
+             "セーブをバックアップ", "現在のプロファイルのセーブフォルダーを日時付きでバックアップします。",
+             "セーブのバックアップを作成しました。", "バックアップするセーブデータがありません。", "セーブをバックアップできませんでした。"},
+            {"فتح مجلد الحفظ", "يفتح مجلد الحفظ الخاص بالملف الشخصي النشط.",
+             "نسخ احتياطي سريع للحفظ", "ينشئ نسخة احتياطية بتاريخ ووقت لمجلد الحفظ النشط.",
+             "تم إنشاء نسخة احتياطية.", "لم يتم العثور على ملفات حفظ.", "تعذر إنشاء نسخة احتياطية."},
+            {"Открыть папку сохранений", "Открывает папку сохранений активного профиля.",
+             "Быстрый бэкап сохранений", "Создаёт резервную копию сохранений с датой и временем.",
+             "Резервная копия создана.", "Файлы сохранений не найдены.", "Не удалось создать резервную копию."},
+            {"Kayıt klasörünü aç", "Etkin profilin kayıt klasörünü dosya yöneticisinde açar.",
+             "Kayıtları yedekle", "Etkin profilin kayıt klasörünün tarihli bir yedeğini oluşturur.",
+             "Kayıt yedeği oluşturuldu.", "Yedeklenecek kayıt dosyası bulunamadı.", "Kayıtlar yedeklenemedi."},
+            {"Opslagmap openen", "Opent de opslagmap van het actieve profiel in je bestandsbeheerder.",
+             "Opslag back-uppen", "Maakt een back-up met tijdstempel van de actieve opslagmap.",
+             "Back-up gemaakt.", "Geen opslagbestanden gevonden.", "Kan geen back-up maken."},
+            {"打开存档文件夹", "在文件管理器中打开当前配置文件的存档文件夹。",
+             "快速备份存档", "为当前配置文件的存档文件夹创建带时间戳的备份。",
+             "存档备份已创建。", "未找到可备份的存档文件。", "无法备份存档。"},
+            {"開啟存檔資料夾", "在檔案總管中開啟目前設定檔的存檔資料夾。",
+             "快速備份存檔", "為目前設定檔的存檔資料夾建立含時間戳記的備份。",
+             "已建立存檔備份。", "找不到可備份的存檔檔案。", "無法備份存檔。"},
+        };
+        auto active_save_dir = []() -> std::filesystem::path {
+            const std::string root_s = plat::data_root();
+            const std::filesystem::path root(reinterpret_cast<const char8_t*>(root_s.c_str()));
+            return nx::profiles::save_path(root, nx::profiles::current());
+        };
+        auto path_to_utf8 = [](const std::filesystem::path& p) -> std::string {
+            const auto u8s = p.u8string();
+            return std::string(reinterpret_cast<const char*>(u8s.data()), u8s.size());
+        };
+        if (rows::action(kSaveActionsText[lang][0], "", kSaveActionsText[lang][1])) {
+            const std::string dir = path_to_utf8(active_save_dir());
+            plat::make_dirs(dir);
+            plat::open_folder(dir);
+        }
+        if (rows::action(kSaveActionsText[lang][2], "", kSaveActionsText[lang][3])) {
+            namespace fs = std::filesystem;
+            const fs::path save_dir = active_save_dir();
+            std::error_code ec;
+            if (!fs::exists(save_dir, ec) || fs::is_empty(save_dir, ec)) {
+                ui::notify(kSaveActionsText[lang][5]);
+            } else {
+                const std::time_t now = std::time(nullptr);
+                std::tm tm_now{};
+#if defined(_WIN32)
+                localtime_s(&tm_now, &now);
+#else
+                localtime_r(&now, &tm_now);
+#endif
+                char ts[32];
+                std::strftime(ts, sizeof ts, "%Y%m%d-%H%M%S", &tm_now);
+                const fs::path parent = save_dir.parent_path();
+                fs::path backup_dir = parent / (std::string("save.backup-") + ts);
+                for (unsigned n = 1; fs::exists(backup_dir, ec) && !ec; ++n)
+                    backup_dir = parent / (std::string("save.backup-") + ts + "-" + std::to_string(n));
+                fs::copy(save_dir, backup_dir, fs::copy_options::recursive, ec);
+                if (ec) {
+                    log("overlay: save backup failed (%s)", ec.message().c_str());
+                    ui::notify(kSaveActionsText[lang][6]);
+                } else {
+                    log("overlay: save backup created at %s", path_to_utf8(backup_dir).c_str());
+                    ui::notify(kSaveActionsText[lang][4]);
+                }
+            }
         }
     }
     rows::section(kExtraUiText[lang].reset_sec);

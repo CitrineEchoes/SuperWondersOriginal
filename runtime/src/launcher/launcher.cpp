@@ -2697,10 +2697,19 @@ void screen(float w, float h) {
     const ui::Hint hints[] = {{"A", lt(LtSelect)}, {"B", lt(LtBack)}, {"L", ""}, {"R", lt(LtPages)}, {"+", lt(LtPlayHint)}};
     ui::hints(dl, w * 0.5f, h - margin * 0.7f, 34 * k, hints, 5);
     low_vram_warning_dialog(w, h, k);
+    draw_whats_new_dialog(w, h, k);
     unsupported_language_warning_dialog(w, h, k);
     ImGui::End();
     ImGui::PopStyleColor();
     ImGui::PopStyleVar();
+
+    if (draw_update_available_banner(w, top, margin, k, g->page == PageUpdates)) {
+        g->page = PageUpdates;
+        g->browse = 0;
+        g->focus_list = false;
+        rows::focus_first();
+        log("launcher: page Updates (from update banner)");
+    }
 
     // The controller, by the player's own bindings (the pad as the overlay saw it: NpadButton bits), and the keys.
     const uint64_t pad = overlay::pad_buttons(), pressed = pad & ~g->pad_before;

@@ -356,10 +356,33 @@ struct State {
     UcRelease rel{};
     std::atomic<float> progress{0};
     std::string step;
+    std::string detail;
     std::thread worker;
     bool auto_check = true;  // launcher.ini update_check
+    bool whats_new_pending = false;
+    bool banner_dismissed = false;
+    std::string updated_from;
+    std::string updated_to;
+    std::string updated_url;
 };
 State g;
+
+void set_step(const std::string& step, const std::string& detail = "", float progress = -1.0f) {
+    std::lock_guard lk(g.lock);
+    g.step = step;
+    g.detail = detail;
+    if (progress >= 0.0f) g.progress = progress;
+}
+
+fs::path whats_new_marker() { return u8(plat::data_root()) / "just-updated.txt"; }
+
+void write_whats_new_marker(const UcRelease& rel) {
+    std::error_code ec;
+    fs::create_directories(whats_new_marker().parent_path(), ec);
+    std::ofstream f(whats_new_marker(), std::ios::binary | std::ios::trunc);
+    if (!f) return;
+    f << rel.version << "\n" << NX_VERSION_STRING << "\n" << rel.page_url << "\n";
+}
 
 void set(St st, const std::string& msg = "") {
     std::lock_guard lk(g.lock);
@@ -392,21 +415,60 @@ std::vector<std::string> read_journal() {
 // At start: finish or undo an install (post_update.c in Savage Wind).
 void tidy_at_start() {
     std::error_code ec;
+    bool finished_update = false;
 #if !defined(_WIN32)
     if (appimage() && appimage_has_old()) {  // (this is the new version, running: the old file goes)
         appimage_remove_old();
+        finished_update = true;
         log("update: the update to %s finished; removed the previous AppImage", NX_VERSION_STRING);
     }
 #endif
-    if (!fs::exists(journal_path(), ec)) return;
-    std::vector<std::string> lines = read_journal();
-    if (!lines.empty() && lines.back() == "done") {
-        fs::remove_all(work(), ec);  // the new version runs: the old files and the download go
-        log("update: the update to %s finished; removed the previous version's files", NX_VERSION_STRING);
-    } else {
-        undo(lines);  // cut off halfway (a crash, a power cut): the previous version back
-        fs::remove_all(work(), ec);
-        log("update: an update was cut off; the previous version was put back (%zu steps undone)", lines.size());
+    if (fs::exists(journal_path(), ec)) {
+        std::vector<std::string> lines = read_journal();
+        if (!lines.empty() && lines.back() == "done") {
+            fs::remove_all(work(), ec);  // the new version runs: the old files and the download go
+            finished_update = true;
+            log("update: the update to %s finished; removed the previous version's files", NX_VERSION_STRING);
+        } else {
+            undo(lines);  // cut off halfway (a crash, a power cut): the previous version back
+            fs::remove_all(work(), ec);
+            log("update: an update was cut off; the previous version was put back (%zu steps undone)", lines.size());
+        }
+    }
+    const fs::path marker = whats_new_marker();
+    if (fs::exists(marker, ec)) {
+        std::ifstream f(marker);
+        std::string to, from, url;
+        std::getline(f, to);
+        std::getline(f, from);
+        std::getline(f, url);
+        auto strip_cr = [](std::string& s) {
+            if (!s.empty() && s.back() == '\r') s.pop_back();
+        };
+        strip_cr(to);
+        strip_cr(from);
+        strip_cr(url);
+        if (!to.empty() && to == current_version()) {
+            std::lock_guard lk(g.lock);
+            g.whats_new_pending = true;
+            g.updated_to = std::move(to);
+            g.updated_from = std::move(from);
+            g.updated_url = std::move(url);
+        } else {
+            f.close();
+            fs::remove(marker, ec);
+        }
+    }
+    if (!g.whats_new_pending && finished_update) {
+        std::lock_guard lk(g.lock);
+        g.whats_new_pending = true;
+        g.updated_to = current_version();
+    }
+    if (env("SUPERWONDERS_TEST_WHATS_NEW") == "1") {
+        std::lock_guard lk(g.lock);
+        g.whats_new_pending = true;
+        if (g.updated_to.empty()) g.updated_to = current_version();
+        if (g.updated_from.empty()) g.updated_from = "0.9.2";
     }
 }
 
@@ -478,6 +540,7 @@ bool apply_now() {
         done = true;
         follow.join();
         if (!ok) return fail(std::string(p.title) + ": " + p.what);
+        write_whats_new_marker(rel);
         log("update: installed %s over %s (AppImage)", rel.version, NX_VERSION_STRING);
         set(St::Restarting, std::string("installed ") + rel.version + ": restarting");
         return true;
@@ -489,16 +552,17 @@ bool apply_now() {
     const fs::path archive = work() / rel.zip_name;
 
     // 1. download, check the checksum (and the signature, when there is a release key)
-    g.step = "Downloading", g.progress = 0;
+    set_step("Downloading update...", std::string(rel.zip_name) + " (" + std::to_string(rel.zip_size >> 20) + " MB)", 0.0f);
     set(St::Applying, std::string("downloading ") + rel.zip_name);
     if (!allowed_url(rel.zip_url)) return fail("the release's file isn't on GitHub: " + std::string(rel.zip_url));
     std::string why;
     if (!http_get(rel.zip_url, nullptr, &archive, &g.progress, rel.zip_size, why)) return fail("download: " + why);
-    g.step = "Checking", g.progress = 1;
+    set_step("Verifying checksum...", std::string("Checking SHA-256 of ") + rel.zip_name, 1.0f);
     char hex[65];
     if (!sha256_hex(archive, hex) || std::strcmp(hex, rel.digest) != 0)
         return fail("the download doesn't match its checksum: nothing was changed");
     if (const std::string key = pubkey(); !key.empty()) {
+        set_step("Verifying signature...", "Checking release ECDSA P-256 signature", 1.0f);
         std::string sig;
         const fs::path sig_file = work() / "release.sig";
         uint8_t pub[64], s[64], h[32];
@@ -512,7 +576,7 @@ bool apply_now() {
     }
 
     // 2. unpack, and check every file against the release's own list
-    g.step = "Unpacking";
+    set_step("Extracting files...", rel.zip_name, 0.0f);
     if (run_wait({tar_program(), "-xf", str(archive), "-C", str(work() / "staging")}) != 0)
         return fail("couldn't unpack " + std::string(rel.zip_name));
     const fs::path staged = work() / "staging" / "SuperWonders";
@@ -521,7 +585,7 @@ bool apply_now() {
     char err[256] = "";
     if (!read_text(staged / kManifest, text) || !uc_manifest_parse(text.c_str(), &next, err, sizeof err))
         return fail("the release's file list is missing or wrong: " + std::string(err));
-    g.step = "Checking files";
+    set_step("Verifying files...", std::to_string(next.count) + " files", 0.0f);
     for (int i = 0; i < next.count; i++) {
         const UcFile& f = next.files[i];
         const fs::path p = staged / u8(f.path);
@@ -530,12 +594,13 @@ bool apply_now() {
             uc_manifest_free(&next);
             return fail(std::string("a file in the release doesn't match its list: ") + f.path);
         }
-        g.progress = float(i + 1) / float(next.count);
+        set_step("Verifying files...", std::to_string(i + 1) + " / " + std::to_string(next.count) + " - " + f.path,
+                 float(i + 1) / float(next.count));
     }
     const bool have_prev = read_text(prog() / kManifest, text) && uc_manifest_parse(text.c_str(), &prev, err, sizeof err);
 
     // 3. the swap, journalled: old files to backup/, new ones into place (files in use are renamed, which Windows allows)
-    g.step = "Installing", g.progress = 0;
+    set_step("Installing update...", std::string("Version ") + rel.version, 0.0f);
     std::ofstream journal(journal_path(), std::ios::trunc);
     std::vector<std::string> done;
     auto note = [&](char kind, const std::string& rel_path) {
@@ -568,7 +633,8 @@ bool apply_now() {
         fs::rename(staged / u8(n), to, ec);
         if (ec) ok = fail("couldn't put " + n + " in place");
         else note('n', n);
-        g.progress = float(i + 1) / float(names.size());
+        set_step("Installing update...", std::to_string(i + 1) + " / " + std::to_string(names.size()) + " - " + n,
+                 float(i + 1) / float(names.size()));
     }
     // what the previous version shipped and this one doesn't: aside too (never anything the lists don't name)
     if (ok && have_prev)
@@ -583,19 +649,26 @@ bool apply_now() {
         fs::remove_all(work(), ec);
         return false;  // (fail() set the message; the previous version is back)
     }
+    write_whats_new_marker(rel);
     journal << "done\n";
     journal.close();
     log("update: installed %s over %s", rel.version, NX_VERSION_STRING);
+    set_step("Restarting...", std::string("Installed ") + rel.version, 1.0f);
     set(St::Restarting, std::string("installed ") + rel.version + ": restarting");
     return true;
 }
 
 void worker(bool apply) {
-    check_now();
+    bool have_rel = false;
+    {
+        std::lock_guard lk(g.lock);
+        have_rel = apply && g.rel.version[0] != '\0';
+    }
+    if (!have_rel) check_now();
     bool restart = false;
     {
         std::lock_guard lk(g.lock);
-        apply = apply && g.st == St::Available;
+        apply = apply && (g.st == St::Available || g.st == St::Applying) && g.rel.version[0] != '\0';
     }
     if (apply) restart = apply_now();
     if (restart) {
@@ -624,6 +697,12 @@ void start(bool apply) {
         if (g.st == St::Checking || g.st == St::Applying || g.st == St::Restarting || g.st == St::Off ||
             g.st == St::Managed)
             return;
+        if (apply && g.st == St::Available && g.rel.version[0] != '\0') {
+            g.st = St::Applying;
+            g.step = "Preparing update...";
+            g.detail = std::string("Version ") + g.rel.version;
+            g.progress = 0.0f;
+        }
     }
     if (g.worker.joinable()) g.worker.join();
     g.worker = std::thread(worker, apply);
@@ -632,7 +711,17 @@ void start(bool apply) {
 }  // namespace
 
 void updates_init(bool config_mode) {
+    (void)config_mode;
     tidy_at_start();
+    if (env("SUPERWONDERS_TEST_UPDATE_BANNER") == "1") {
+        std::lock_guard lk(g.lock);
+        g.st = St::Available;
+        std::snprintf(g.rel.version, sizeof g.rel.version, "1.0.0");
+        std::snprintf(g.rel.zip_name, sizeof g.rel.zip_name, "SuperWonders-v1.0.0-Windows-x64.zip");
+        g.rel.zip_size = 45ull << 20;
+        g.message = "1.0.0 is available";
+        return;
+    }
     g.managed = managed_by();
     if (!g.managed.empty()) {
         set(St::Managed, g.managed + " installed this copy and keeps it up to date");
@@ -644,7 +733,7 @@ void updates_init(bool config_mode) {
     }
     const std::string test = env("SUPERWONDERS_UPDATE_TEST");
     if (test == "apply") start(true);
-    else if (test == "check" || config_mode) start(false);  // (the configuration screen checks in the background)
+    else start(false);  // check in the background on startup so the update banner can appear
 }
 
 bool updates_busy() {
@@ -811,11 +900,82 @@ void page_updates(float k) {
     const int lang = std::clamp(overlay::menu_language(), 0, 12);
     const UpdatesPageText& ut = kUpdatesText[lang];
     St st;
-    std::string msg, managed;
+    std::string msg, managed, step, detail;
     UcRelease rel;
     {
         std::lock_guard lk(g.lock);
-        st = g.st, msg = g.message, managed = g.managed, rel = g.rel;
+        st = g.st, msg = g.message, managed = g.managed, rel = g.rel, step = g.step, detail = g.detail;
+    }
+    if (st == St::Applying || st == St::Restarting) {
+        static constexpr const char* kUpdatingTitle[13] = {
+            "Updating SuperWonders...", "Aggiornamento di SuperWonders...", "SuperWonders wird aktualisiert...",
+            "Mise à jour de SuperWonders...", "Actualizando SuperWonders...", "SuperWonders 업데이트 중...",
+            "SuperWonders を更新中...", "جارٍ تحديث SuperWonders...", "Обновление SuperWonders...",
+            "SuperWonders güncelleniyor...", "SuperWonders bijwerken...", "正在更新 SuperWonders...",
+            "正在更新 SuperWonders...",
+        };
+        static constexpr const char* kUpdatingNote[13] = {
+            "Please keep the launcher open until the update finishes.",
+            "Tieni aperto il launcher fino al completamento dell'aggiornamento.",
+            "Bitte lasse den Launcher geöffnet, bis das Update abgeschlossen ist.",
+            "Veuillez laisser le lanceur ouvert jusqu'à la fin de la mise à jour.",
+            "Mantén abierto el lanzador hasta que termine la actualización.",
+            "업데이트가 완료될 때까지 런처를 열어 두세요.",
+            "更新が完了するまでランチャーを開いたままにしてください。",
+            "يرجى إبقاء المشغل مفتوحاً حتى يكتمل التحديث.",
+            "Не закрывайте лаунчер до завершения обновления.",
+            "Güncelleme bitene kadar başlatıcıyı açık tutun.",
+            "Houd de launcher open tot de update is voltooid.",
+            "在更新完成前请保持启动器打开。",
+            "在更新完成前請保持啟動器開啟。",
+        };
+        const ui::Theme& th = ui::theme();
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        const ImVec2 p0 = ImGui::GetCursorScreenPos(), avail = ImGui::GetContentRegionAvail();
+        const float card_w = std::min(avail.x, 760 * k);
+        const float card_h = 240 * k;
+        dl->AddRectFilled(p0, {p0.x + card_w, p0.y + card_h}, th.card, 14 * k);
+        dl->AddRect(p0, {p0.x + card_w, p0.y + card_h}, ui::fade(th.accent, 0.45f), 14 * k, 0, std::max(1.0f, k));
+
+        const float pad = 28 * k;
+        ImGui::SetCursorScreenPos({p0.x + pad, p0.y + pad});
+        ImGui::BeginGroup();
+        ImGui::PushFont(ui::title());
+        ImGui::SetWindowFontScale(0.62f);
+        ImGui::PushStyleColor(ImGuiCol_Text, ImGui::ColorConvertU32ToFloat4(th.accent));
+        ImGui::TextUnformatted(kUpdatingTitle[lang]);
+        ImGui::PopStyleColor();
+        ImGui::SetWindowFontScale(1.0f);
+        ImGui::PopFont();
+
+        ImGui::Dummy({0, 8 * k});
+        const char* active_step = st == St::Restarting ? ut.restarting : (step.empty() ? "Preparing update..." : step.c_str());
+        ImGui::PushStyleColor(ImGuiCol_Text, ImGui::ColorConvertU32ToFloat4(th.text));
+        ImGui::TextUnformatted(active_step);
+        ImGui::PopStyleColor();
+
+        if (!detail.empty()) {
+            ImGui::Dummy({0, 4 * k});
+            ImGui::PushStyleColor(ImGuiCol_Text, ImGui::ColorConvertU32ToFloat4(th.text_dim));
+            ImGui::SetWindowFontScale(0.88f);
+            ImGui::PushTextWrapPos(p0.x + card_w - pad);
+            ImGui::TextUnformatted(detail.c_str());
+            ImGui::PopTextWrapPos();
+            ImGui::SetWindowFontScale(1.0f);
+            ImGui::PopStyleColor();
+        }
+        ImGui::EndGroup();
+
+        const float prog = std::clamp(g.progress.load(), 0.0f, 1.0f);
+        const ImVec2 bar_a(p0.x + pad, p0.y + card_h - pad - 44 * k);
+        const ImVec2 bar_b(p0.x + card_w - pad - 72 * k, bar_a.y + 20 * k);
+        ui::progress_bar(dl, bar_a, bar_b, prog);
+        char pct[16];
+        std::snprintf(pct, sizeof pct, "%d%%", int(std::lround(prog * 100.0f)));
+        dl->AddText(ui::body(), ImGui::GetFontSize(), {bar_b.x + 14 * k, bar_a.y - 2 * k}, th.text, pct);
+        dl->AddText(ui::body(), ImGui::GetFontSize() * 0.84f, {p0.x + pad, p0.y + card_h - pad - 12 * k},
+                    th.text_dim, kUpdatingNote[lang]);
+        return;
     }
     rows::begin("##updates", ImGui::GetContentRegionAvail().y);
     rows::section(ut.sec_wonders);
@@ -843,16 +1003,6 @@ void page_updates(float k) {
                 plat::open_folder(rel.page_url);
             break;
         }
-        case St::Applying:
-        case St::Restarting: {
-            rows::end();
-            ImDrawList* dl = ImGui::GetWindowDrawList();
-            const ImVec2 p = ImGui::GetCursorScreenPos(), avail = ImGui::GetContentRegionAvail();
-            ImGui::TextUnformatted(st == St::Restarting ? ut.restarting : g.step.c_str());
-            const ImVec2 a(p.x, p.y + 50 * k), b(p.x + avail.x * 0.54f, p.y + 74 * k);
-            ui::progress_bar(dl, a, b, g.progress);
-            return;
-        }
         default:
             if (rows::action(ut.check_updates, "",
                              (msg.empty() ? std::string(ut.checking_desc) : std::string(ut.last_check) + msg + ".").c_str(),
@@ -862,6 +1012,255 @@ void page_updates(float k) {
     }
     if (st == St::Failed || st == St::Current) rows::page_note(msg.c_str());
     rows::end();
+}
+
+void draw_whats_new_dialog(float w, float h, float k) {
+    bool pending = false;
+    std::string from, to, url;
+    {
+        std::lock_guard lk(g.lock);
+        pending = g.whats_new_pending;
+        from = g.updated_from;
+        to = g.updated_to;
+        url = g.updated_url;
+    }
+    if (!pending) return;
+
+    struct WhatsNewText {
+        const char* title_fmt;
+        const char* body_from_fmt;
+        const char* body_fmt;
+        const char* view_changelog;
+        const char* ok;
+    };
+    static constexpr WhatsNewText kWhatsNewText[13] = {
+        // 0: English
+        {"Updated to SuperWonders %s",
+         "SuperWonders was updated from %s to %s. Your saves, settings, mods, and game files were kept intact.",
+         "SuperWonders was updated to %s. Your saves, settings, mods, and game files were kept intact.",
+         "View changelog", "Continue"},
+        // 1: Italiano
+        {"Aggiornato a SuperWonders %s",
+         "SuperWonders è stato aggiornato da %s a %s. Salvataggi, impostazioni, mod e file di gioco sono rimasti intatti.",
+         "SuperWonders è stato aggiornato alla versione %s. Salvataggi, impostazioni, mod e file di gioco sono rimasti intatti.",
+         "Vedi novità", "Continua"},
+        // 2: Deutsch
+        {"Auf SuperWonders %s aktualisiert",
+         "SuperWonders wurde von %s auf %s aktualisiert. Spielstände, Einstellungen, Mods und Spieldateien blieben erhalten.",
+         "SuperWonders wurde auf %s aktualisiert. Spielstände, Einstellungen, Mods und Spieldateien blieben erhalten.",
+         "Änderungen ansehen", "Weiter"},
+        // 3: Français
+        {"Mis à jour vers SuperWonders %s",
+         "SuperWonders a été mis à jour de %s vers %s. Vos sauvegardes, paramètres, mods et fichiers du jeu ont été conservés.",
+         "SuperWonders a été mis à jour vers %s. Vos sauvegardes, paramètres, mods et fichiers du jeu ont été conservés.",
+         "Voir les nouveautés", "Continuer"},
+        // 4: Español
+        {"Actualizado a SuperWonders %s",
+         "SuperWonders se ha actualizado de %s a %s. Tus partidas, ajustes, mods y archivos del juego se han conservado.",
+         "SuperWonders se ha actualizado a %s. Tus partidas, ajustes, mods y archivos del juego se han conservado.",
+         "Ver novedades", "Continuar"},
+        // 5: 한국어
+        {"SuperWonders %s(으)로 업데이트됨",
+         "SuperWonders가 %s에서 %s(으)로 업데이트되었습니다. 저장 데이터, 설정, 모드 및 게임 파일은 그대로 유지되었습니다.",
+         "SuperWonders가 %s(으)로 업데이트되었습니다. 저장 데이터, 설정, 모드 및 게임 파일은 그대로 유지되었습니다.",
+         "변경 사항 보기", "계속"},
+        // 6: 日本語
+        {"SuperWonders %s に更新しました",
+         "SuperWonders を %s から %s に更新しました。セーブデータ、設定、MOD、ゲームファイルは維持されています。",
+         "SuperWonders を %s に更新しました。セーブデータ、設定、MOD、ゲームファイルは維持されています。",
+         "更新内容を見る", "続ける"},
+        // 7: العربية
+        {"تم التحديث إلى SuperWonders %s",
+         "تم تحديث SuperWonders من %s إلى %s. تم الاحتفاظ بملفات الحفظ والإعدادات والتعديلات وملفات اللعبة.",
+         "تم تحديث SuperWonders إلى %s. تم الاحتفاظ بملفات الحفظ والإعدادات والتعديلات وملفات اللعبة.",
+         "عرض ما الجديد", "متابعة"},
+        // 8: Русский
+        {"Обновлено до SuperWonders %s",
+         "SuperWonders обновлён с %s до %s. Сохранения, настройки, моды и файлы игры сохранены.",
+         "SuperWonders обновлён до %s. Сохранения, настройки, моды и файлы игры сохранены.",
+         "Список изменений", "Продолжить"},
+        // 9: Türkçe
+        {"SuperWonders %s sürümüne güncellendi",
+         "SuperWonders, %s sürümünden %s sürümüne güncellendi. Kayıtlarınız, ayarlarınız, modlarınız ve oyun dosyalarınız korundu.",
+         "SuperWonders, %s sürümüne güncellendi. Kayıtlarınız, ayarlarınız, modlarınız ve oyun dosyalarınız korundu.",
+         "Yenilikleri gör", "Devam et"},
+        // 10: Nederlands
+        {"Bijgewerkt naar SuperWonders %s",
+         "SuperWonders is bijgewerkt van %s naar %s. Je opgeslagen spellen, instellingen, mods en spelbestanden zijn behouden.",
+         "SuperWonders is bijgewerkt naar %s. Je opgeslagen spellen, instellingen, mods en spelbestanden zijn behouden.",
+         "Wijzigingen bekijken", "Doorgaan"},
+        // 11: 简体中文
+        {"已更新到 SuperWonders %s",
+         "SuperWonders 已从 %s 更新到 %s。你的存档、设置、模组和游戏文件均已保留。",
+         "SuperWonders 已更新到 %s。你的存档、设置、模组和游戏文件均已保留。",
+         "查看更新日志", "继续"},
+        // 12: 繁體中文
+        {"已更新至 SuperWonders %s",
+         "SuperWonders 已從 %s 更新至 %s。你的存檔、設定、模組與遊戲檔案皆已保留。",
+         "SuperWonders 已更新至 %s。你的存檔、設定、模組與遊戲檔案皆已保留。",
+         "檢視更新日誌", "繼續"},
+    };
+
+    const int lang = std::clamp(overlay::menu_language(), 0, 12);
+    const WhatsNewText& t = kWhatsNewText[lang];
+
+    if (!ImGui::IsPopupOpen("##whats_new_dialog")) ImGui::OpenPopup("##whats_new_dialog");
+
+    char title[128], body[512];
+    const std::string& ver = to.empty() ? current_version() : to;
+    std::snprintf(title, sizeof title, t.title_fmt, ver.c_str());
+    if (!from.empty() && from != ver)
+        std::snprintf(body, sizeof body, t.body_from_fmt, from.c_str(), ver.c_str());
+    else
+        std::snprintf(body, sizeof body, t.body_fmt, ver.c_str());
+
+    const ui::Theme& th = ui::theme();
+    ImGui::SetNextWindowPos({w * 0.5f, h * 0.5f}, ImGuiCond_Appearing, {0.5f, 0.5f});
+    ImGui::SetNextWindowSize({std::min(w * 0.85f, 660 * k), 0}, ImGuiCond_Always);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {28 * k, 24 * k});
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 14 * k);
+    ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 8 * k);
+    ImGui::PushStyleColor(ImGuiCol_PopupBg, ImGui::ColorConvertU32ToFloat4(th.card));
+    ImGui::PushStyleColor(ImGuiCol_Border, ImGui::ColorConvertU32ToFloat4(th.accent));
+    const bool open = ImGui::BeginPopupModal(
+        "##whats_new_dialog", nullptr,
+        ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoSavedSettings);
+    if (open) {
+        auto dismiss = [&] {
+            {
+                std::lock_guard lk(g.lock);
+                g.whats_new_pending = false;
+            }
+            std::error_code ec;
+            fs::remove(whats_new_marker(), ec);
+            ImGui::CloseCurrentPopup();
+        };
+        ImGui::PushFont(ui::title());
+        ImGui::SetWindowFontScale(0.62f);
+        ImGui::PushStyleColor(ImGuiCol_Text, ImGui::ColorConvertU32ToFloat4(th.accent));
+        ImGui::TextUnformatted(title);
+        ImGui::PopStyleColor();
+        ImGui::SetWindowFontScale(1.0f);
+        ImGui::PopFont();
+        ImGui::Dummy({0, 8 * k});
+        ImGui::PushStyleColor(ImGuiCol_Text, ImGui::ColorConvertU32ToFloat4(th.text));
+        ImGui::PushTextWrapPos(ImGui::GetWindowWidth() - 28 * k);
+        ImGui::TextUnformatted(body);
+        ImGui::PopTextWrapPos();
+        ImGui::PopStyleColor();
+        ImGui::Dummy({0, 18 * k});
+
+        if (!url.empty()) {
+            ImGui::PushStyleColor(ImGuiCol_Button, ImGui::ColorConvertU32ToFloat4(th.panel));
+            ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImGui::ColorConvertU32ToFloat4(th.card));
+            if (ImGui::Button(t.view_changelog, {0, 42 * k})) plat::open_folder(url);
+            ImGui::PopStyleColor(2);
+            ImGui::SameLine(0, 12 * k);
+        }
+        ImGui::PushStyleColor(ImGuiCol_Button, ImGui::ColorConvertU32ToFloat4(th.accent));
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImGui::ColorConvertU32ToFloat4(th.accent2));
+        if (ImGui::Button(t.ok, {0, 42 * k}) || ImGui::IsKeyPressed(ImGuiKey_Escape, false)) dismiss();
+        ImGui::PopStyleColor(2);
+        ImGui::EndPopup();
+    }
+    ImGui::PopStyleColor(2);
+    ImGui::PopStyleVar(3);
+}
+
+bool draw_update_available_banner(float w, float top_y, float margin, float k, bool on_updates_page) {
+    (void)top_y;
+    (void)margin;
+    if (on_updates_page) return false;
+    St st;
+    bool dismissed = false;
+    UcRelease rel{};
+    {
+        std::lock_guard lk(g.lock);
+        st = g.st;
+        dismissed = g.banner_dismissed;
+        rel = g.rel;
+    }
+    if (st != St::Available || dismissed || rel.version[0] == '\0') return false;
+
+    static constexpr const char* kBannerText[13][2] = {
+        {"A new update is available!", "Click to update"},
+        {"Nuovo aggiornamento disponibile!", "Clicca per aggiornare"},
+        {"Neues Update verfügbar!", "Klicken zum Aktualisieren"},
+        {"Nouvelle mise à jour disponible !", "Cliquez pour mettre à jour"},
+        {"¡Nueva actualización disponible!", "Haz clic para actualizar"},
+        {"새 업데이트가 있습니다!", "클릭하여 업데이트"},
+        {"新しいアップデートがあります！", "クリックして更新"},
+        {"يتوفر تحديث جديد!", "انقر للتحديث"},
+        {"Доступно новое обновление!", "Нажмите для обновления"},
+        {"Yeni güncelleme mevcut!", "Güncellemek için tıklayın"},
+        {"Nieuwe update beschikbaar!", "Klik om bij te werken"},
+        {"有新版本可用！", "点击前往更新"},
+        {"有新版本可用！", "點擊前往更新"},
+    };
+    const int lang = std::clamp(overlay::menu_language(), 0, 12);
+    const char* title = kBannerText[lang][0];
+    const char* sub_prefix = kBannerText[lang][1];
+
+    char sub[128];
+    std::snprintf(sub, sizeof sub, "v%s · %s", rel.version, sub_prefix);
+
+    const float fs_title = ImGui::GetFontSize() * 0.94f;
+    const float fs_sub = ImGui::GetFontSize() * 0.80f;
+    const ImVec2 ts = ui::body()->CalcTextSizeA(fs_title, FLT_MAX, 0, title);
+    const ImVec2 ss = ui::body()->CalcTextSizeA(fs_sub, FLT_MAX, 0, sub);
+    const float pad_x = 16 * k, pad_y = 11 * k, dot_w = 18 * k, close_w = 30 * k;
+    const float card_w = std::max(270 * k, pad_x * 2 + dot_w + std::max(ts.x, ss.x) + close_w);
+    const float card_h = pad_y * 2 + ts.y + ss.y + 4 * k;
+    const float edge = 16 * k;
+    const float x = w - edge - card_w;
+    const float y = edge;
+
+    ImGui::SetNextWindowPos({x, y}, ImGuiCond_Always);
+    ImGui::SetNextWindowSize({card_w, card_h}, ImGuiCond_Always);
+    ImGui::SetNextWindowBgAlpha(0.0f);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, {0, 0});
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
+    const ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove |
+                                   ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing |
+                                   ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoScrollbar |
+                                   ImGuiWindowFlags_NoScrollWithMouse;
+    bool clicked = false;
+    bool close_clicked = false;
+    if (ImGui::Begin("##update_available_toast", nullptr, flags)) {
+        ImDrawList* dl = ImGui::GetWindowDrawList();
+        const ui::Theme& th = ui::theme();
+
+        ImGui::SetCursorPos({0, 0});
+        clicked = ImGui::InvisibleButton("open", {card_w - close_w, card_h});
+        const bool hovered = ImGui::IsItemHovered();
+        ImGui::SetCursorPos({card_w - close_w, 0});
+        close_clicked = ImGui::InvisibleButton("close", {close_w, card_h});
+        const bool close_hovered = ImGui::IsItemHovered();
+
+        const ImU32 opaque_panel = (th.panel & 0x00FFFFFFu) | 0xF5000000u;
+        const ImU32 bg = hovered ? ui::mix(opaque_panel, th.accent, 0.22f) : opaque_panel;
+        const ImU32 border = hovered ? th.accent : ui::fade(th.accent, 0.85f);
+        dl->AddRectFilled({x + 2 * k, y + 4 * k}, {x + card_w + 2 * k, y + card_h + 4 * k}, IM_COL32(0, 0, 0, 110), 12 * k);
+        dl->AddRectFilled({x, y}, {x + card_w, y + card_h}, bg, 12 * k);
+        dl->AddRect({x, y}, {x + card_w, y + card_h}, border, 12 * k, 0, std::max(1.5f, 1.8f * k));
+        dl->AddCircleFilled({x + pad_x + 5 * k, y + pad_y + ts.y * 0.55f}, 4.5f * k, th.accent);
+        dl->AddText(ui::body(), fs_title, {x + pad_x + dot_w, y + pad_y}, th.text, title);
+        dl->AddText(ui::body(), fs_sub, {x + pad_x + dot_w, y + pad_y + ts.y + 4 * k}, th.accent2, sub);
+
+        const float cx = x + card_w - close_w * 0.5f, cy = y + card_h * 0.5f, r = 4.5f * k;
+        const ImU32 xcol = close_hovered ? th.text : th.text_dim;
+        dl->AddLine({cx - r, cy - r}, {cx + r, cy + r}, xcol, std::max(1.2f, 1.5f * k));
+        dl->AddLine({cx - r, cy + r}, {cx + r, cy - r}, xcol, std::max(1.2f, 1.5f * k));
+    }
+    ImGui::End();
+    ImGui::PopStyleVar(2);
+
+    if (close_clicked) {
+        std::lock_guard lk(g.lock);
+        g.banner_dismissed = true;
+        return false;
+    }
+    return clicked;
 }
 
 }  // namespace nx::launcher
