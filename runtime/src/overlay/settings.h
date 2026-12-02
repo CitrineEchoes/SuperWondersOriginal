@@ -82,6 +82,7 @@ struct Settings {
     bool cheat_999_flower_coins = false;              // lock flower coins at 999 and prevent spending/losing them
     bool cheat_invincible = false;                    // immune to enemy and hazard damage
     bool cheat_moon_jump = false;                     // hold Jump in midair to rise infinitely
+    bool cheat_yoshi_damage = false;                  // allow Yoshi and Nabbit to take damage and die
 };
 
 // The physical button a preset gives an action.

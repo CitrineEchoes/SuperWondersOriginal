@@ -2013,11 +2013,12 @@ void network_tab(MenuContext& c) {
     if (rows::toggle(nl.online_toggle, &nx_on, false, nl.online_desc)) {
         nextendo::set_enabled(nx_on);
         if (nx_on && (c.settings.cheat_99_lives || c.settings.cheat_999_flower_coins || c.settings.cheat_invincible ||
-                      c.settings.cheat_moon_jump)) {
+                      c.settings.cheat_moon_jump || c.settings.cheat_yoshi_damage)) {
             c.settings.cheat_99_lives = false;
             c.settings.cheat_999_flower_coins = false;
             c.settings.cheat_invincible = false;
             c.settings.cheat_moon_jump = false;
+            c.settings.cheat_yoshi_damage = false;
             settings_changed(true);
         }
         if (nx_on && c.settings.speedrun_timer) {
@@ -2413,6 +2414,8 @@ void cheats_tab(MenuContext& c) {
         const char* invincible_desc;
         const char* moon_jump_label;
         const char* moon_jump_desc;
+        const char* yoshi_damage_label;
+        const char* yoshi_damage_desc;
     };
     static constexpr CheatsLabels kCheatsLabels[13] = {
         // 0: English
@@ -2426,7 +2429,9 @@ void cheats_tab(MenuContext& c) {
          "Invincibility",
          "Makes the player immune to enemy and hazard damage.",
          "Moon Jump",
-         "Hold Jump in midair to rise infinitely."},
+         "Hold Jump in midair to rise infinitely.",
+         "Yoshi & Nabbit can take damage",
+         "Allows Yoshi and Nabbit to take damage and die from enemies and hazards."},
         // 1: Italiano
         {"Trucchi",
          "Trucchi",
@@ -2438,7 +2443,9 @@ void cheats_tab(MenuContext& c) {
          "Invincibilità",
          "Rende il giocatore immune ai danni di nemici e ostacoli.",
          "Salto infinito",
-         "Tieni premuto Salto a mezz'aria per salire all'infinito."},
+         "Tieni premuto Salto a mezz'aria per salire all'infinito.",
+         "Yoshi e Ruboniglio vulnerabili",
+         "Permette a Yoshi e Ruboniglio di subire danni e morire da nemici e ostacoli."},
         // 2: Deutsch
         {"Cheats",
          "Cheats",
@@ -2450,7 +2457,9 @@ void cheats_tab(MenuContext& c) {
          "Unverwundbarkeit",
          "Macht den Spieler immun gegen Schaden durch Gegner und Gefahren.",
          "Mond-Sprung",
-         "Halte Sprung in der Luft gedrückt, um endlos aufzusteigen."},
+         "Halte Sprung in der Luft gedrückt, um endlos aufzusteigen.",
+         "Yoshi & Mopsie sind verwundbar",
+         "Ermöglicht es Yoshi und Mopsie, durch Gegner und Gefahren Schaden zu nehmen und zu sterben."},
         // 3: Français
         {"Codes",
          "Codes",
@@ -2462,7 +2471,9 @@ void cheats_tab(MenuContext& c) {
          "Invincibilité",
          "Rend le joueur immunisé contre les dégâts des ennemis et des pièges.",
          "Saut infini",
-         "Maintenez Saut en plein air pour monter à l'infini."},
+         "Maintenez Saut en plein air pour monter à l'infini.",
+         "Yoshi et Carottin vulnérables",
+         "Permet à Yoshi et Carottin de subir des dégâts et de mourir face aux ennemis et pièges."},
         // 4: Español
         {"Trucos",
          "Trucos",
@@ -2474,7 +2485,9 @@ void cheats_tab(MenuContext& c) {
          "Invencibilidad",
          "Hace al jugador inmune al daño de enemigos y peligros.",
          "Salto lunar",
-         "Mantén pulsado Saltar en el aire para subir infinitamente."},
+         "Mantén pulsado Saltar en el aire para subir infinitamente.",
+         "Yoshi y Caco Gazapo vulnerables",
+         "Permite que Yoshi y Caco Gazapo reciban daño y mueran por enemigos y peligros."},
         // 5: 한국어
         {"치트",
          "치트",
@@ -2486,7 +2499,9 @@ void cheats_tab(MenuContext& c) {
          "무적",
          "플레이어가 적과 함정의 피해를 받지 않게 합니다.",
          "문 점프",
-         "공중에서 점프를 누르고 있으면 끝없이 위로 올라갑니다."},
+         "공중에서 점프를 누르고 있으면 끝없이 위로 올라갑니다.",
+         "요시와 톳텐도 피해 받기",
+         "요시와 톳텐도 적과 함정에 의해 피해를 입고 사망할 수 있게 합니다."},
         // 6: 日本語
         {"チート",
          "チート",
@@ -2498,7 +2513,9 @@ void cheats_tab(MenuContext& c) {
          "無敵",
          "敵やトラップからのダメージを受けなくなります。",
          "ムーンジャンプ",
-         "空中でジャンプを押し続けると無限に上昇します。"},
+         "空中でジャンプを押し続けると無限に上昇します。",
+         "ヨッシーとトッテンもミスになる",
+         "ヨッシーとトッテンが敵やトラップでダメージを受けてミスになるようにします。"},
         // 7: العربية
         {"رموز الغش",
          "رموز الغش",
@@ -2510,7 +2527,9 @@ void cheats_tab(MenuContext& c) {
          "مناعة كاملة",
          "يجعل اللاعب محصناً ضد ضرر الأعداء والمخاطر.",
          "قفز لا نهائي",
-         "اضغط باستمرار على زر القفز في الهواء للصعود بلا حدود."},
+         "اضغط باستمرار على زر القفز في الهواء للصعود بلا حدود.",
+         "يوشي ونابيت يتلقيان الضرر",
+         "يسمح ليوشي ونابيت بتلقي الضرر والموت من الأعداء والمخاطر."},
         // 8: Русский
         {"Читы",
          "Читы",
@@ -2522,7 +2541,9 @@ void cheats_tab(MenuContext& c) {
          "Неуязвимость",
          "Делает игрока неуязвимым к урону от врагов и ловушек.",
          "Лунный прыжок",
-         "Удерживайте Прыжок в воздухе, чтобы бесконечно подниматься вверх."},
+         "Удерживайте Прыжок в воздухе, чтобы бесконечно подниматься вверх.",
+         "Йоши и Кралик получают урон",
+         "Позволяет Йоши и Кралику получать урон и погибать от врагов и ловушек."},
         // 9: Türkçe
         {"Hileler",
          "Hileler",
@@ -2534,7 +2555,9 @@ void cheats_tab(MenuContext& c) {
          "Yenilmezlik",
          "Oyuncuyu düşman ve tehlike hasarına karşı bağışık yapar.",
          "Ay Zıplaması",
-         "Havada Zıpla tuşuna basılı tutarak sonsuza kadar yükselin."},
+         "Havada Zıpla tuşuna basılı tutarak sonsuza kadar yükselin.",
+         "Yoshi ve Nabbit hasar alabilir",
+         "Yoshi ve Nabbit'in düşmanlardan ve tehlikelerden hasar alıp ölmesini sağlar."},
         // 10: Nederlands
         {"Cheats",
          "Cheats",
@@ -2546,7 +2569,9 @@ void cheats_tab(MenuContext& c) {
          "Onoverwinnelijkheid",
          "Maakt de speler immuun voor schade van vijanden en gevaren.",
          "Maansprong",
-         "Houd Springen in de lucht ingedrukt om eindeloos te stijgen."},
+         "Houd Springen in de lucht ingedrukt om eindeloos te stijgen.",
+         "Yoshi en Nabbit zijn kwetsbaar",
+         "Laat Yoshi en Nabbit schade oplopen en sterven door vijanden en gevaren."},
         // 11: 简体中文
         {"作弊",
          "作弊",
@@ -2558,7 +2583,9 @@ void cheats_tab(MenuContext& c) {
          "无敌",
          "使玩家免疫敌人和机关的伤害。",
          "无限连跳",
-         "在空中按住跳跃键即可无限上升。"},
+         "在空中按住跳跃键即可无限上升。",
+         "耀西和偷天兔会受伤",
+         "允许耀西和偷天兔受到敌人与机关的伤害并阵亡。"},
         // 12: 繁體中文
         {"作弊",
          "作弊",
@@ -2570,7 +2597,9 @@ void cheats_tab(MenuContext& c) {
          "無敵",
          "使玩家免疫敵人和機關的傷害。",
          "無限連跳",
-         "在空中按住跳躍鍵即可無限上升。"},
+         "在空中按住跳躍鍵即可無限上升。",
+         "耀西和偷天兔會受傷",
+         "允許耀西和偷天兔受到敵人與機關的傷害並陣亡。"},
     };
     Settings& s = c.settings;
     const int lang = std::clamp(s.language, 0, 12);
@@ -2601,6 +2630,12 @@ void cheats_tab(MenuContext& c) {
     bool moon_jump = online_on ? false : s.cheat_moon_jump;
     if (rows::toggle(cl.moon_jump_label, &moon_jump, false, cl.moon_jump_desc) && !online_on) {
         s.cheat_moon_jump = moon_jump;
+        settings_changed(true);
+    }
+    if (online_on) rows::disable_next();
+    bool yoshi_dmg = online_on ? false : s.cheat_yoshi_damage;
+    if (rows::toggle(cl.yoshi_damage_label, &yoshi_dmg, false, cl.yoshi_damage_desc) && !online_on) {
+        s.cheat_yoshi_damage = yoshi_dmg;
         settings_changed(true);
     }
     rows::end();

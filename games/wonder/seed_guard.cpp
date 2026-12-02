@@ -75,6 +75,7 @@ struct VersionLayout {
     uint64_t gd_set_s32;
     uint64_t player_req_damage_enter;
     uint64_t get_char_ctrl;
+    uint64_t player_damage_sel;
 };
 
 void body_off(CPU& c);
@@ -93,6 +94,7 @@ void apply_cheat_99_lives(CPU& c);
 void apply_cheat_999_flower_coins(CPU& c);
 void lock_rest_mgr_99();
 void player_req_damage_enter(CPU& c);
+void player_damage_sel(CPU& c);
 
 Hook g_rail_pos_update = {"SetRailPosByGlobalCount::update_",
                           {0x39406008, 0x37080048, 0xd65f03c0, 0x14000003},
@@ -118,6 +120,10 @@ Hook g_player_req_damage_enter = {"PlayerRequestDamageState::enter_",
                                   {0xb9401808, 0x52b00009, 0x33007509, 0x39407c08},
                                   4,
                                   player_req_damage_enter};
+Hook g_player_damage_sel = {"PlayerDamageSelector::update_",
+                             {0xa9be7bfd, 0xa9014ff4, 0x910003fd, 0x39407809},
+                             4,
+                             player_damage_sel};
 Hook g_get_char_ctrl_sig = {"get_char_ctrl",
                             {0xf9410408, 0xb40001a8, 0xb9420009, 0x7100293f},
                             4,
@@ -184,8 +190,8 @@ Hook g_cluster_pose_update = {"ClusterModelDrawComponent::updatePose",
                               cluster_pose_update};
 
 constexpr VersionLayout kVersions[] = {
-    {"1.0.0", 0x33326b8, 0x2b7238, 0x4d42f0, 0x16d877c, 0x16d87b4, 0x36427b0, 0x16553ac, 0x153d750, 0x6b7eb4, 0x152dfd4, 0x273868, 0x1868144, 0x1868770, 0x15d6860, 0x3630f00, 0x2f1b44, 0x2f1bb4, 0x3628398, 0x363f0f0, 0x5e2528, 0x49f648, 0x1529330, 0x2a6a14},
-    {"1.2.1", 0x34bbc88, 0x2dfb70, 0x4d4c28, 0x17fd50c, 0x17fd544, 0x37cf340, 0x177a76c, 0x16629bc, 0x6c55ac, 0x1653344, 0x2885a4, 0x198e0b8, 0x198e6e4, 0x16fb970, 0x37bda98, 0x3383f4, 0x338464, 0x37b4e00, 0x37cbc70, 0x5e23c4, 0x4b3a9c, 0x164df20, 0x462bb4},
+    {"1.0.0", 0x33326b8, 0x2b7238, 0x4d42f0, 0x16d877c, 0x16d87b4, 0x36427b0, 0x16553ac, 0x153d750, 0x6b7eb4, 0x152dfd4, 0x273868, 0x1868144, 0x1868770, 0x15d6860, 0x3630f00, 0x2f1b44, 0x2f1bb4, 0x3628398, 0x363f0f0, 0x5e2528, 0x49f648, 0x1529330, 0x2a6a14, 0x6f114c},
+    {"1.2.1", 0x34bbc88, 0x2dfb70, 0x4d4c28, 0x17fd50c, 0x17fd544, 0x37cf340, 0x177a76c, 0x16629bc, 0x6c55ac, 0x1653344, 0x2885a4, 0x198e0b8, 0x198e6e4, 0x16fb970, 0x37bda98, 0x3383f4, 0x338464, 0x37b4e00, 0x37cbc70, 0x5e23c4, 0x4b3a9c, 0x164df20, 0x462bb4, 0x6f09ec},
 };
 
 uint64_t g_rigid_body_vtable = 0;
@@ -738,6 +744,58 @@ void player_req_damage_enter(CPU& c) {
     g_player_req_damage_enter.game(c);
 }
 
+void player_damage_sel(CPU& c) {
+    const uint64_t node = c.x[0];
+    uint64_t pc = 0;
+    uint64_t comp23 = 0;
+    uint32_t flags_before = 0;
+    uint32_t react_before = 0;
+    uint32_t cnt_before = 0;
+    if (overlay::cheat_yoshi_damage() && !overlay::cheat_invincible() && node) {
+        const uint64_t ai = ld<uint64_t>(node + 8);
+        const uint64_t actor = ai ? ld<uint64_t>(ai + 8) : 0;
+        const uint64_t actor_impl = actor ? ld<uint64_t>(actor + 0x1f8) : 0;
+        const uint64_t comps = actor_impl ? ld<uint64_t>(actor_impl + 0x208) : 0;
+        const uint32_t max_c = actor_impl ? ld<uint32_t>(actor_impl + 0x200) : 0;
+        pc = (comps && max_c > 0x1c) ? ld<uint64_t>(comps + 0xe0) : 0;
+        comp23 = (comps && max_c > 0x23) ? ld<uint64_t>(comps + 0x118) : 0;
+        if (comp23) {
+            flags_before = ld<uint32_t>(comp23 + 0x40);
+            react_before = ld<uint32_t>(comp23 + 0x9c);
+            const uint64_t p28 = ld<uint64_t>(comp23 + 0x28);
+            cnt_before = p28 ? ld<uint32_t>(p28) : 0;
+        }
+    }
+
+    g_player_damage_sel.game(c);
+
+    if (!overlay::cheat_yoshi_damage() || overlay::cheat_invincible() || !node || !pc || !comp23) return;
+
+    const uint32_t chara = ld<uint32_t>(pc + 0xa8);
+    const bool is_yoshi = (chara & ~3u) == 8u;
+    const bool is_nabbit = (chara == 7u);
+    const uint32_t morph = ld<uint32_t>(pc + 0xe94);
+    if ((is_yoshi || is_nabbit) && (morph == 0u || morph == 7u) && (ld<uint32_t>(pc + 0x7c4) & 1u) == 0 &&
+        ld<int16_t>(comp23 + 0x38) > 0) {
+        const uint32_t flags_after = ld<uint32_t>(comp23 + 0x40);
+        const uint32_t react_after = ld<uint32_t>(comp23 + 0x9c);
+        const uint64_t p28 = ld<uint64_t>(comp23 + 0x28);
+        const uint32_t cnt_after = p28 ? ld<uint32_t>(p28) : 0;
+        const uint32_t flags = flags_before | flags_after;
+        const uint32_t cnt = cnt_before | cnt_after;
+        const uint32_t reaction = ((flags_before & 0x38u) || cnt_before) ? react_before : react_after;
+
+        if (((flags & 0x38u) != 0 || cnt != 0) &&
+            (reaction == 0x18u || reaction == 0x1eu || (is_yoshi && reaction == 0x10u) ||
+             (is_nabbit && reaction == 3u))) {
+            st<int16_t>(comp23 + 0x38, 0);
+            static std::atomic<int> lethal_logs{0};
+            if (lethal_logs.fetch_add(1, std::memory_order_relaxed) < 8)
+                log("wonder: Yoshi/Nabbit lethal hit chara=%u react=0x%x -> Death", chara, reaction);
+        }
+    }
+}
+
 bool matches(uint64_t offset, const Hook& h) {
     const ModuleInfo* main = game_lib().main;
     if (!main || offset + sizeof(uint32_t) * h.code_words > main->text_size || (offset & 3u) != 0) return false;
@@ -810,6 +868,8 @@ void seed_guard_init() {
             g_get_char_ctrl_fn = m->table[v.get_char_ctrl / 4];
             if (g_get_char_ctrl_fn) log("wonder: moon-jump cheat ready (%s)", v.version);
         }
+        if (v.player_damage_sel && install(v.player_damage_sel, g_player_damage_sel))
+            log("wonder: Yoshi/Nabbit damage cheat hook ready (%s)", v.version);
         break;
     }
 

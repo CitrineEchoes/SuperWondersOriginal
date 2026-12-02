@@ -46,6 +46,7 @@ bool cheat_99_lives();
 bool cheat_999_flower_coins();
 bool cheat_invincible();
 bool cheat_moon_jump();
+bool cheat_yoshi_damage();
 void set_theme_index(int index);
 void init(const Host& host, const Settings& s);  // before the first frame
 void sync(const Settings& s);                    // the platform changed settings itself (F11, window resize)

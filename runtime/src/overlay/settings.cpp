@@ -115,6 +115,7 @@ bool load_settings(const std::string& path, Settings& s) {
         else if (std::sscanf(l, "cheat_999_flower_coins=%d", &v) == 1) s.cheat_999_flower_coins = v != 0;
         else if (std::sscanf(l, "cheat_invincible=%d", &v) == 1) s.cheat_invincible = v != 0;
         else if (std::sscanf(l, "cheat_moon_jump=%d", &v) == 1) s.cheat_moon_jump = v != 0;
+        else if (std::sscanf(l, "cheat_yoshi_damage=%d", &v) == 1) s.cheat_yoshi_damage = v != 0;
         else {
             int index = -1, binding = -1, slot = -1;
             unsigned mask = 0;
@@ -167,6 +168,7 @@ void save_settings(const std::string& path, const Settings& s) {
       << "\ncheat_999_flower_coins=" << s.cheat_999_flower_coins
       << "\ncheat_invincible=" << s.cheat_invincible
       << "\ncheat_moon_jump=" << s.cheat_moon_jump
+      << "\ncheat_yoshi_damage=" << s.cheat_yoshi_damage
       << "\ncontroller_preset=" << s.controller_preset << "\nbutton_icons=" << s.button_icons
       << "\nmetrics_enabled=" << s.metrics_enabled
       << "\nmetric_fps=" << s.metric_fps << "\nmetric_one_percent_low=" << s.metric_one_percent_low
