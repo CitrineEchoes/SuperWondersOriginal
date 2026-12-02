@@ -64,6 +64,8 @@ struct VersionLayout {
     uint64_t player_comp_calc;
     uint64_t cluster_trail_update;
     uint64_t cluster_pose_update;
+    uint64_t rail_pos_update;
+    uint64_t course_frame_mgr;
 };
 
 void body_off(CPU& c);
@@ -77,6 +79,12 @@ void grav_scale_update(CPU& c);
 void player_comp_calc(CPU& c);
 void cluster_trail_update(CPU& c);
 void cluster_pose_update(CPU& c);
+void rail_pos_update(CPU& c);
+
+Hook g_rail_pos_update = {"SetRailPosByGlobalCount::update_",
+                          {0x39406008, 0x37080048, 0xd65f03c0, 0x14000003},
+                          4,
+                          rail_pos_update};
 
 Hook g_off = {"rigid body off",
               {0xa9be7bfd, 0xf9000bf3, 0x910003fd, 0xf9400408, 0xf9400508, 0xf940fd09, 0xf9410528, 0xb4000348},
@@ -134,12 +142,13 @@ Hook g_cluster_pose_update = {"ClusterModelDrawComponent::updatePose",
                               cluster_pose_update};
 
 constexpr VersionLayout kVersions[] = {
-    {"1.0.0", 0x33326b8, 0x2b7238, 0x4d42f0, 0x16d877c, 0x16d87b4, 0x36427b0, 0x16553ac, 0x153d750, 0x6b7eb4, 0x152dfd4, 0x273868, 0x1868144, 0x1868770},
-    {"1.2.1", 0x34bbc88, 0x2dfb70, 0x4d4c28, 0x17fd50c, 0x17fd544, 0x37cf340, 0x177a76c, 0x16629bc, 0x6c55ac, 0x1653344, 0x2885a4, 0x198e0b8, 0x198e6e4},
+    {"1.0.0", 0x33326b8, 0x2b7238, 0x4d42f0, 0x16d877c, 0x16d87b4, 0x36427b0, 0x16553ac, 0x153d750, 0x6b7eb4, 0x152dfd4, 0x273868, 0x1868144, 0x1868770, 0x15d6860, 0x3630f00},
+    {"1.2.1", 0x34bbc88, 0x2dfb70, 0x4d4c28, 0x17fd50c, 0x17fd544, 0x37cf340, 0x177a76c, 0x16629bc, 0x6c55ac, 0x1653344, 0x2885a4, 0x198e0b8, 0x198e6e4, 0x16fb970, 0x37bda98},
 };
 
 uint64_t g_rigid_body_vtable = 0;
 uint64_t g_step_info_ptr = 0;
+uint64_t g_course_frame_mgr = 0;
 bool g_hold_mode = false;               // NX_SEED_GUARD=60
 std::atomic<bool> g_landed{false};      // the seed has touched down since its appearance began
 std::atomic<uint64_t> g_kept{0};        // checks answered "touching" by the guard, this appearance
@@ -497,6 +506,74 @@ void cluster_pose_update(CPU& c) {
     for (uint32_t i = 0; i < cnt; ++i) st<float>(arr + 4ULL * i, saved[i]);
 }
 
+void rail_pos_update(CPU& c) {
+    const float ratio = current_step_ratio();
+    const uint64_t node = c.x[0];
+    if (ratio > 0.01f && ratio < 0.99f && g_course_frame_mgr && node && (ld<uint8_t>(node + 0x18) & 2u) != 0) {
+        const uint64_t f64_slot = ld<uint64_t>(node + 0x28);
+        if (f64_slot && ld<uint64_t>(f64_slot) == 0) {
+            const uint64_t mgr = ld<uint64_t>(g_main + g_course_frame_mgr);
+            const uint64_t hdr = mgr ? ld<uint64_t>(mgr + 0x38) : 0;
+            const uint64_t u32_ptr = ld<uint64_t>(node + 0x20) & ~3ULL;
+            if (hdr && u32_ptr) {
+                const double raw = ld<double>(hdr + 0x30) - double(ld<uint32_t>(hdr + 0x38));
+                const double cur = raw > 0.0 ? raw : 0.0;
+                const uint32_t cur_int = uint32_t(cur);
+                const double frac = cur - std::floor(cur);
+                const uint32_t u32_val = ld<uint32_t>(u32_ptr);
+
+                struct RailTrack {
+                    uint64_t node;
+                    uint32_t last_u32;
+                    uint32_t last_change_cur;
+                    double last_smooth;
+                    bool moving;
+                };
+                static RailTrack s_tracks[128]{};
+                static uint32_t s_next = 0;
+                RailTrack* tr = nullptr;
+                for (RailTrack& e : s_tracks) {
+                    if (e.node == node) {
+                        tr = &e;
+                        break;
+                    }
+                }
+                if (!tr) {
+                    for (RailTrack& e : s_tracks) {
+                        if (e.node == 0) {
+                            tr = &e;
+                            break;
+                        }
+                    }
+                    if (!tr) {
+                        tr = &s_tracks[s_next++ & 127u];
+                    }
+                    *tr = {node, u32_val, cur_int, double(u32_val) + frac, false};
+                } else if (u32_val != tr->last_u32) {
+                    tr->moving = true;
+                    tr->last_u32 = u32_val;
+                    tr->last_change_cur = cur_int;
+                } else if (cur_int - tr->last_change_cur > 1u) {
+                    tr->moving = false;
+                }
+
+                if (tr->moving) {
+                    double smooth = double(u32_val) + frac;
+                    if (u32_val == tr->last_u32 && smooth < tr->last_smooth) {
+                        smooth = double(u32_val + 1u) + frac;
+                    }
+                    tr->last_smooth = smooth;
+                    st<uint64_t>(f64_slot, reinterpret_cast<uint64_t>(&smooth));
+                    g_rail_pos_update.game(c);
+                    st<uint64_t>(f64_slot, 0);
+                    return;
+                }
+            }
+        }
+    }
+    g_rail_pos_update.game(c);
+}
+
 bool matches(uint64_t offset, const Hook& h) {
     const ModuleInfo* main = game_lib().main;
     if (!main || offset + sizeof(uint32_t) * h.code_words > main->text_size || (offset & 3u) != 0) return false;
@@ -542,6 +619,9 @@ void seed_guard_init() {
             log("wonder: high-FPS ClusterModelDrawComponent trail counter fix on (%s)", v.version);
         if (v.cluster_pose_update && install(v.cluster_pose_update, g_cluster_pose_update))
             log("wonder: high-FPS ClusterModelDrawComponent pose lag fix on (%s)", v.version);
+        g_course_frame_mgr = v.course_frame_mgr;
+        if (v.rail_pos_update && install(v.rail_pos_update, g_rail_pos_update))
+            log("wonder: high-FPS SetRailPosByGlobalCount interpolation fix on (%s)", v.version);
         break;
     }
 
