@@ -144,11 +144,23 @@ std::shared_ptr<Service> common_state_getter() {
         s.cmds[6] = [](IpcCtx& c) { c.push<uint32_t>(handheld ? 0 : 1); return 0u; };  // GetPerformanceMode
         s.cmds[9] = [](IpcCtx& c) { c.push<uint8_t>(1); return 0u; };   // GetCurrentFocusState: in focus
         s.cmds[60] = [](IpcCtx& c) {  // GetDefaultDisplayResolution
-            const int preset = g_internal_resolution_preset.load(std::memory_order_relaxed);
+            int preset = g_internal_resolution_preset.load(std::memory_order_relaxed);
+            if (preset < 0 || preset > 9) preset = 0;
             static constexpr uint32_t widths[] = {1920, 1280, 1600, 1920, 2560, 3840, 0, 960, 854, 640};
             static constexpr uint32_t heights[] = {1080, 720, 900, 1080, 1440, 2160, 0, 540, 480, 360};
-            uint32_t width = preset ? widths[preset] : handheld ? 1280 : 1920;
-            const uint32_t height = preset ? heights[preset] : handheld ? 720 : 1080;
+            uint32_t width = 0;
+            uint32_t height = 0;
+            if (preset == 6) {
+                width = g_native_width.load(std::memory_order_relaxed);
+                if (!width) width = 1920;
+                height = std::max(360u, uint32_t(std::lround(double(width) * 9.0 / 16.0)));
+            } else if (preset == 0) {
+                width = handheld ? 1280 : 1920;
+                height = handheld ? 720 : 1080;
+            } else {
+                width = widths[preset];
+                height = heights[preset];
+            }
             // Optional Hor+ experiment: widen guest-side culling/camera resolution to match the host aspect ratio.
             // This is opt-in because ultrawide behavior still needs testing on a physical ultrawide display.
             static const bool wide_guest_resolution = std::getenv("NX_WONDER_WIDE_GUEST_RES") != nullptr;
@@ -170,9 +182,12 @@ std::shared_ptr<Service> common_state_getter() {
                 }
             }
             static int logged_preset = -1;
-            if (logged_preset != preset) {
+            static uint32_t logged_res_w = 0, logged_res_h = 0;
+            if (logged_preset != preset || logged_res_w != width || logged_res_h != height) {
                 log("am: GetDefaultDisplayResolution preset %d -> %ux%u", preset, width, height);
                 logged_preset = preset;
+                logged_res_w = width;
+                logged_res_h = height;
             }
             c.push<uint32_t>(width);
             c.push<uint32_t>(height);
