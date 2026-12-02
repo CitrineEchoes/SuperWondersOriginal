@@ -448,7 +448,7 @@ enum LauncherText {
 };
 
 // These short labels follow the language selected in F1 > System; the detailed tool output stays in its original language.
-const char* const kLauncherText[10][LtTextCount] = {
+const char* const kLauncherText[13][LtTextCount] = {
     {"Play", "Game files", "Settings", "Mods", "Updates", "Quit", "SuperWonders", "About", "Your game files",
      "Output folder", "ExeFS folder", "RomFS folder", "Game version", "Choose...", "Use it in place", "Copy it",
      "Set up", "Set up game files", "Open output folder", "Open settings", "Folder", "Open the mods folder", "Refresh",
@@ -528,23 +528,41 @@ const char* const kLauncherText[10][LtTextCount] = {
      "Çıktı klasörünü seç", "ExeFS klasörünü seç", "RomFS klasörünü seç", "Bu klasörü kullan", "Varsayılan klasör",
      "Üst klasör", "Ana klasör", "Sürücüler", "Buradaki klasörler", "Diğer yollar", "Sistem klasör seçicisi",
      "İptal", "Yeniden kur", "Ekran görüntüsü klasörünü aç"},
+    // 10: Nederlands
+    {"Spelen", "Spelbestanden", "Instellingen", "Mods", "Updates", "Afsluiten", "SuperWonders", "Over",
+     "Je spelbestanden", "Uitvoermap", "ExeFS-map", "RomFS-map", "Spelversie", "Kiezen...", "Ter plekke gebruiken",
+     "Kopiëren", "Instellen", "Spelbestanden instellen", "Uitvoermap openen", "Instellingen openen", "Map",
+     "Mods-map openen", "Vernieuwen", "SuperWonders afsluiten", "Spelbestanden gereed",
+     "Spelcode moet opnieuw worden gebouwd", "Spelbestanden niet ingesteld", "Selecteren", "Terug", "Pagina's",
+     "Spelen", "Starten", "Eerst instellen", "Versie", "Kies je uitvoermap", "Kies je ExeFS-map",
+     "Kies je RomFS-map", "Deze map gebruiken", "Standaardmap gebruiken", "Map omhoog", "Thuismap", "Schijven",
+     "Mappen hier", "Andere manieren", "Systeem-mappenkiezer", "Annuleren", "Opnieuw instellen",
+     "Screenshots-map openen"},
+    // 11: 简体中文
+    {"开始游戏", "游戏文件", "设置", "模组", "更新", "退出", "SuperWonders", "关于",
+     "游戏文件", "输出文件夹", "ExeFS 文件夹", "RomFS 文件夹", "游戏版本", "选择...", "原地使用",
+     "复制", "设置", "配置游戏文件", "打开输出文件夹", "打开设置", "文件夹",
+     "打开模组文件夹", "刷新", "退出 SuperWonders", "游戏文件已就绪",
+     "需要重新编译游戏代码", "尚未配置游戏文件", "选择", "返回", "页面",
+     "开始游戏", "启动", "请先配置", "版本", "选择输出文件夹", "选择 ExeFS 文件夹",
+     "选择 RomFS 文件夹", "使用此文件夹", "使用默认文件夹", "上一级文件夹", "主文件夹", "磁盘",
+     "当前文件夹", "其他方式", "系统文件夹选择器", "取消", "重新配置",
+     "打开截图文件夹"},
+    // 12: 繁體中文
+    {"開始遊戲", "遊戲檔案", "設定", "模組", "更新", "離開", "SuperWonders", "關於",
+     "遊戲檔案", "輸出資料夾", "ExeFS 資料夾", "RomFS 資料夾", "遊戲版本", "選擇...", "原地使用",
+     "複製", "設定", "設定遊戲檔案", "開啟輸出資料夾", "開啟設定", "資料夾",
+     "開啟模組資料夾", "重新整理", "離開 SuperWonders", "遊戲檔案已就緒",
+     "需要重新編譯遊戲程式碼", "尚未設定遊戲檔案", "選擇", "返回", "頁面",
+     "開始遊戲", "啟動", "請先設定", "版本", "選擇輸出資料夾", "選擇 ExeFS 資料夾",
+     "選擇 RomFS 資料夾", "使用此資料夾", "使用預設資料夾", "上一層資料夾", "家目錄", "磁碟",
+     "目前資料夾", "其他方式", "系統資料夾選擇器", "取消", "重新設定",
+     "開啟截圖資料夾"},
 };
 
 const char* lt(LauncherText text) {
-    const int language = overlay::menu_language();
-    if (language >= 10) {
-        // Translate the launcher's main navigation for the newly added locales;
-        // less common setup/help strings fall back to English for now.
-        static constexpr const char* navigation[3][6] = {
-            {"Spelen", "Spelbestanden", "Instellingen", "Mods", "Updates", "Afsluiten"},
-            {"开始游戏", "游戏文件", "设置", "模组", "更新", "退出"},
-            {"開始遊戲", "遊戲檔案", "設定", "模組", "更新", "離開"},
-        };
-        if (text >= LtPlay && text <= LtQuit) return navigation[language - 10][text - LtPlay];
-    }
-    // The existing launcher help and setup text has no Dutch or Chinese translation yet.
-    const int safe_language = std::min(language, 9);
-    return kLauncherText[safe_language][text];
+    const int language = std::clamp(overlay::menu_language(), 0, 12);
+    return kLauncherText[language][text];
 }
 
 struct State {
@@ -725,20 +743,122 @@ void progress_card(ImDrawList* dl, ImVec2 p0, ImVec2 p1) {
 }
 
 void page_play() {
+    struct PlayPageText {
+        const char* start_3d;
+        const char* start_w;
+        const char* not_ready;
+        const char* setup_desc;
+        const char* about_3d;
+        const char* about_w;
+    };
+    static constexpr PlayPageText kPlayPageText[13] = {
+        // 0: English
+        {"Start Super Mario 3D World + Bowser's Fury.",
+         "Start Super Mario Bros. Wonder.",
+         "Your game files aren't set up yet: open Game files.",
+         "Pick your ExeFS and RomFS folders and set the game up.",
+         "Super3D, a static recompilation of Super Mario 3D World + Bowser's Fury for PC. Nothing of the game ships with it: it's set up from your own copy.",
+         "SuperWonders, a static recompilation of Super Mario Bros. Wonder (1.0.0 / 1.2.1) for PC. Nothing of the game ships with it: it's set up from your own copy."},
+        // 1: Italiano
+        {"Avvia Super Mario 3D World + Bowser's Fury.",
+         "Avvia Super Mario Bros. Wonder.",
+         "I file di gioco non sono ancora configurati: apri File di gioco.",
+         "Seleziona le cartelle ExeFS e RomFS e configura il gioco.",
+         "Super3D, una ricompilazione statica di Super Mario 3D World + Bowser's Fury per PC. Non include alcun file del gioco: viene configurato dalla tua copia.",
+         "SuperWonders, una ricompilazione statica di Super Mario Bros. Wonder (1.0.0 / 1.2.1) per PC. Non include alcun file del gioco: viene configurato dalla tua copia."},
+        // 2: Deutsch
+        {"Super Mario 3D World + Bowser's Fury starten.",
+         "Super Mario Bros. Wonder starten.",
+         "Deine Spieldateien sind noch nicht eingerichtet: Öffne Spieldateien.",
+         "Wähle deine ExeFS- und RomFS-Ordner aus und richte das Spiel ein.",
+         "Super3D, eine statische Rekompilierung von Super Mario 3D World + Bowser's Fury für PC. Es sind keine Spieldaten enthalten: Es wird aus deiner eigenen Kopie eingerichtet.",
+         "SuperWonders, eine statische Rekompilierung von Super Mario Bros. Wonder (1.0.0 / 1.2.1) für PC. Es sind keine Spieldaten enthalten: Es wird aus deiner eigenen Kopie eingerichtet."},
+        // 3: Français
+        {"Lancer Super Mario 3D World + Bowser's Fury.",
+         "Lancer Super Mario Bros. Wonder.",
+         "Vos fichiers du jeu ne sont pas encore configurés : ouvrez Fichiers du jeu.",
+         "Choisissez vos dossiers ExeFS et RomFS et configurez le jeu.",
+         "Super3D, une recompilation statique de Super Mario 3D World + Bowser's Fury pour PC. Aucun fichier du jeu n'est fourni : il est configuré à partir de votre propre copie.",
+         "SuperWonders, une recompilation statique de Super Mario Bros. Wonder (1.0.0 / 1.2.1) pour PC. Aucun fichier du jeu n'est fourni : il est configuré à partir de votre propre copie."},
+        // 4: Español
+        {"Iniciar Super Mario 3D World + Bowser's Fury.",
+         "Iniciar Super Mario Bros. Wonder.",
+         "Los archivos del juego aún no están configurados: abre Archivos del juego.",
+         "Elige tus carpetas ExeFS y RomFS y configura el juego.",
+         "Super3D, una recompilación estática de Super Mario 3D World + Bowser's Fury para PC. No incluye nada del juego: se configura a partir de tu propia copia.",
+         "SuperWonders, una recompilación estática de Super Mario Bros. Wonder (1.0.0 / 1.2.1) para PC. No incluye nada del juego: se configura a partir de tu propia copia."},
+        // 5: 한국어
+        {"슈퍼 마리오 3D 월드 + 퓨리 월드를 시작합니다.",
+         "슈퍼 마리오브라더스 원더를 시작합니다.",
+         "게임 파일이 아직 설정되지 않았습니다: 게임 파일을 여세요.",
+         "ExeFS 및 RomFS 폴더를 선택하고 게임을 설정하세요.",
+         "Super3D는 PC용 슈퍼 마리오 3D 월드 + 퓨리 월드 정적 재컴파일 프로젝트입니다. 게임 파일은 포함되지 않으며, 보유한 복사본으로 직접 설정합니다.",
+         "SuperWonders는 PC용 슈퍼 마리오브라더스 원더(1.0.0 / 1.2.1) 정적 재컴파일 프로젝트입니다. 게임 파일은 포함되지 않으며, 보유한 복사본으로 직접 설정합니다."},
+        // 6: 日本語
+        {"スーパーマリオ 3Dワールド ＋ フューリーワールドを起動します。",
+         "スーパーマリオブラザーズ ワンダーを起動します。",
+         "ゲームファイルがまだ設定されていません。「ゲームファイル」を開いてください。",
+         "ExeFS と RomFS フォルダーを選択してゲームを設定します。",
+         "Super3D は PC 向けのスーパーマリオ 3Dワールド ＋ フューリーワールド静的リコンパイルです。ゲームデータは同梱されておらず、ご自身のコピーから設定します。",
+         "SuperWonders は PC 向けのスーパーマリオブラザーズ ワンダー (1.0.0 / 1.2.1) 静的リコンパイルです。ゲームデータは同梱されておらず、ご自身のコピーから設定します。"},
+        // 7: العربية
+        {"تشغيل Super Mario 3D World + Bowser's Fury.",
+         "تشغيل Super Mario Bros. Wonder.",
+         "لم يتم إعداد ملفات اللعبة بعد: افتح ملفات اللعبة.",
+         "اختر مجلدي ExeFS و RomFS وأعدّ اللعبة.",
+         "Super3D، إعادة ترجمة ثابتة للعبة Super Mario 3D World + Bowser's Fury للحاسب. لا يحتوي على أي ملفات من اللعبة: يتم إعداده من نسختك الخاصة.",
+         "SuperWonders، إعادة ترجمة ثابتة للعبة Super Mario Bros. Wonder (1.0.0 / 1.2.1) للحاسب. لا يحتوي على أي ملفات من اللعبة: يتم إعداده من نسختك الخاصة."},
+        // 8: Русский
+        {"Запустить Super Mario 3D World + Bowser's Fury.",
+         "Запустить Super Mario Bros. Wonder.",
+         "Файлы игры ещё не настроены: откройте «Файлы игры».",
+         "Выберите папки ExeFS и RomFS и настройте игру.",
+         "Super3D — статическая рекомпиляция Super Mario 3D World + Bowser's Fury для ПК. Файлы игры не включены: всё настраивается из вашей собственной копии.",
+         "SuperWonders — статическая рекомпиляция Super Mario Bros. Wonder (1.0.0 / 1.2.1) для ПК. Файлы игры не включены: всё настраивается из вашей собственной копии."},
+        // 9: Türkçe
+        {"Super Mario 3D World + Bowser's Fury'yi başlat.",
+         "Super Mario Bros. Wonder'ı başlat.",
+         "Oyun dosyalarınız henüz kurulmadı: Oyun dosyalarını açın.",
+         "ExeFS ve RomFS klasörlerinizi seçin ve oyunu kurun.",
+         "Super3D, PC için Super Mario 3D World + Bowser's Fury statik yeniden derlemesidir. Oyun dosyaları içermez: kendi kopyanızdan kurulur.",
+         "SuperWonders, PC için Super Mario Bros. Wonder (1.0.0 / 1.2.1) statik yeniden derlemesidir. Oyun dosyaları içermez: kendi kopyanızdan kurulur."},
+        // 10: Nederlands
+        {"Start Super Mario 3D World + Bowser's Fury.",
+         "Start Super Mario Bros. Wonder.",
+         "Je spelbestanden zijn nog niet ingesteld: open Spelbestanden.",
+         "Kies je ExeFS- en RomFS-mappen en stel het spel in.",
+         "Super3D, een statische hercompilatie van Super Mario 3D World + Bowser's Fury voor pc. Er worden geen spelbestanden meegeleverd: het wordt ingesteld vanaf je eigen kopie.",
+         "SuperWonders, een statische hercompilatie van Super Mario Bros. Wonder (1.0.0 / 1.2.1) voor pc. Er worden geen spelbestanden meegeleverd: het wordt ingesteld vanaf je eigen kopie."},
+        // 11: 简体中文
+        {"启动《超级马力欧 3D 世界 + 狂怒世界》。",
+         "启动《超级马力欧兄弟 惊奇》。",
+         "游戏文件尚未配置：请打开“游戏文件”。",
+         "选择你的 ExeFS 和 RomFS 文件夹并配置游戏。",
+         "Super3D 是面向 PC 的《超级马力欧 3D 世界 + 狂怒世界》静态重编译项目。不包含任何游戏本体文件：需通过你自己的副本进行配置。",
+         "SuperWonders 是面向 PC 的《超级马力欧兄弟 惊奇》(1.0.0 / 1.2.1) 静态重编译项目。不包含任何游戏本体文件：需通过你自己的副本进行配置。"},
+        // 12: 繁體中文
+        {"啟動《超級瑪利歐 3D 世界 + 狂怒世界》。",
+         "啟動《超級瑪利歐兄弟 驚奇》。",
+         "遊戲檔案尚未設定：請開啟「遊戲檔案」。",
+         "選擇你的 ExeFS 和 RomFS 資料夾並設定遊戲。",
+         "Super3D 是面向 PC 的《超級瑪利歐 3D 世界 + 狂怒世界》靜態重編譯專案。不包含任何遊戲本體檔案：需透過你自己的複本進行設定。",
+         "SuperWonders 是面向 PC 的《超級瑪利歐兄弟 驚奇》(1.0.0 / 1.2.1) 靜態重編譯專案。不包含任何遊戲本體檔案：需透過你自己的複本進行設定。"},
+    };
+    const int lang = std::clamp(overlay::menu_language(), 0, 12);
+    const PlayPageText& pt = kPlayPageText[lang];
     rows::begin("##play", ImGui::GetContentRegionAvail().y);
     rows::section(lt(LtSuperWonders));
     const bool ready = g->status.ready == Ready::Yes;
     if (!ready) rows::disable_next();
     if (rows::action(lt(LtPlay), ready ? lt(LtStart) : lt(LtSetUpFirst),
-                     ready ? "Start Super Mario Bros. Wonder." : "Your game files aren't set up yet: open Game files.",
+                     ready ? pt.start_w : pt.not_ready,
                      true, ready))
         g->play = true;
-    if (!ready && rows::action(lt(LtSetUpGameFiles), "", "Pick your ExeFS and RomFS folders and set the game up."))
+    if (!ready && rows::action(lt(LtSetUpGameFiles), "", pt.setup_desc))
         g->page = PageFiles, rows::focus_first();
     rows::section(lt(LtAbout));
     rows::action(lt(LtVersion), NX_VERSION_STRING,
-                 "SuperWonders, a static recompilation of Super Mario Bros. Wonder (1.0.0 / 1.2.1) for PC. Nothing of the "
-                 "game ships with it: it's set up from your own copy.",
+                 pt.about_w,
                  true);
     rows::end();
 }
@@ -909,38 +1029,337 @@ void page_browse() {
 
 void page_files() {
     if (g->browse) return page_browse();
+    struct FilesPageText {
+        const char* out_desc_3d;
+        const char* out_desc_w;
+        const char* status_ready;
+        const char* status_prefix;
+        const char* now_prefix;
+        const char* exefs_desc_3d;
+        const char* exefs_desc_w;
+        const char* ver_prefix;
+        const char* romfs_desc;
+        const char* ready_badge;
+        const char* ready_suffix;
+        const char* ready_no_recomp_1;
+        const char* ready_no_recomp_2;
+        const char* out_status_ready;
+        const char* out_status_suffix;
+        const char* storage_desc_3d;
+        const char* storage_desc_w;
+        const char* start_no_recomp;
+        const char* already_ready;
+        const char* build_3d;
+        const char* build_w;
+        const char* build_suffix;
+        const char* open_out_desc;
+        const char* open_shots_desc;
+    };
+    static constexpr FilesPageText kFilesText[13] = {
+        // 0: English
+        {"Where Super3D places everything compiled from ExeFS and RomFS (game code, shaders, extracted files), plus your saves and settings.\nIf you select an output folder that already contains everything needed, you won't have to recompile.",
+         "Where SuperWonders places everything compiled from ExeFS and RomFS (game code, shaders, extracted files), plus your saves and settings.\nIf you select an output folder that already contains everything needed, you won't have to recompile.",
+         "\n\nStatus: Ready to play", "\n\nStatus: ", "\nNow: ",
+         "The ExeFS folder of your own copy of the game (version 1.0.0 / 1.2.2). It holds main and sdk.",
+         "The ExeFS folder of your own copy of the game (versions 1.0.0 and 1.2.1 supported). It holds main and sdk.",
+         "\n\nVersion: ", "The RomFS folder of your own copy of the game.",
+         "Ready", " (Ready)",
+         "The selected output folder already contains all compiled game files",
+         ". No recompilation is needed - you can play immediately.",
+         "\n\nOutput folder status: Ready",
+         " - no recompilation needed unless you rebuild from new files.",
+         "Copy it: Super3D keeps its own copy, so it keeps working if you move or delete yours. Use it in place: no copy, but Super3D needs your RomFS folder where it is.",
+         "Copy it: SuperWonders keeps its own copy (about 3.6 GB), so it keeps working if you move or delete yours. Use it in place: no copy, but SuperWonders needs your RomFS folder where it is.",
+         "Everything required is already present in the selected output folder. Start the game without recompiling.",
+         "\n\nYour selected output folder is already ready to play without recompiling.",
+         "Builds the game code and translates shaders for SM3DW",
+         "Builds the game code and translates shaders for Wonder ",
+         " into the selected output folder. Steps that are already done are skipped.",
+         "Open the active output folder in your file manager:\n",
+         "Open the folder where F2 PNG screenshots are saved:\n"},
+        // 1: Italiano
+        {"Dove Super3D salva tutto ciò che viene compilato da ExeFS e RomFS (codice, shader, file estratti), oltre a salvataggi e impostazioni.\nSe selezioni una cartella di output che contiene già tutto il necessario, non dovrai ricompilare.",
+         "Dove SuperWonders salva tutto ciò che viene compilato da ExeFS e RomFS (codice, shader, file estratti), oltre a salvataggi e impostazioni.\nSe selezioni una cartella di output che contiene già tutto il necessario, non dovrai ricompilare.",
+         "\n\nStato: Pronto per giocare", "\n\nStato: ", "\nAttuale: ",
+         "La cartella ExeFS della tua copia del gioco (versioni 1.0.0 / 1.2.2). Contiene main e sdk.",
+         "La cartella ExeFS della tua copia del gioco (supportate 1.0.0 e 1.2.1). Contiene main e sdk.",
+         "\n\nVersione: ", "La cartella RomFS della tua copia del gioco.",
+         "Pronto", " (Pronto)",
+         "La cartella di output selezionata contiene già tutti i file di gioco compilati",
+         ". Non serve ricompilare: puoi giocare subito.",
+         "\n\nStato cartella di output: Pronto",
+         " - nessuna ricompilazione necessaria a meno che non ricompili da nuovi file.",
+         "Copia: Super3D mantiene una propria copia, quindi continua a funzionare anche se sposti o elimini la tua. Usa nella posizione: nessuna copia, ma Super3D richiede che la cartella RomFS resti dov'è.",
+         "Copia: SuperWonders mantiene una propria copia (circa 3,6 GB), quindi continua a funzionare anche se sposti o elimini la tua. Usa nella posizione: nessuna copia, ma SuperWonders richiede che la cartella RomFS resti dov'è.",
+         "Tutto il necessario è già presente nella cartella di output selezionata. Avvia il gioco senza ricompilare.",
+         "\n\nLa cartella di output selezionata è già pronta per giocare senza ricompilare.",
+         "Compila il codice del gioco e traduce gli shader per SM3DW",
+         "Compila il codice del gioco e traduce gli shader per Wonder ",
+         " nella cartella di output selezionata. I passaggi già completati vengono saltati.",
+         "Apri la cartella di output attiva nel file manager:\n",
+         "Apri la cartella in cui vengono salvati gli screenshot PNG (F2):\n"},
+        // 2: Deutsch
+        {"Hier speichert Super3D alles, was aus ExeFS und RomFS erstellt wird (Spielcode, Shader, extrahierte Dateien) sowie Spielstände und Einstellungen.\nWenn du einen Ausgabeordner wählst, der bereits alles enthält, musst du nicht neu kompilieren.",
+         "Hier speichert SuperWonders alles, was aus ExeFS und RomFS erstellt wird (Spielcode, Shader, extrahierte Dateien) sowie Spielstände und Einstellungen.\nWenn du einen Ausgabeordner wählst, der bereits alles enthält, musst du nicht neu kompilieren.",
+         "\n\nStatus: Spielbereit", "\n\nStatus: ", "\nAktuell: ",
+         "Der ExeFS-Ordner deiner eigenen Spielkopie (Version 1.0.0 / 1.2.2). Er enthält main und sdk.",
+         "Der ExeFS-Ordner deiner eigenen Spielkopie (1.0.0 und 1.2.1 unterstützt). Er enthält main und sdk.",
+         "\n\nVersion: ", "Der RomFS-Ordner deiner eigenen Spielkopie.",
+         "Bereit", " (Bereit)",
+         "Der gewählte Ausgabeordner enthält bereits alle kompilierten Spieldateien",
+         ". Keine Neukompilierung nötig – du kannst sofort spielen.",
+         "\n\nAusgabeordner-Status: Bereit",
+         " – keine Neukompilierung nötig, außer du erstellst aus neuen Dateien neu.",
+         "Kopieren: Super3D behält eine eigene Kopie und funktioniert weiter, wenn du deine verschiebst oder löschst. Am Ort verwenden: keine Kopie, aber Super3D benötigt deinen RomFS-Ordner an Ort und Stelle.",
+         "Kopieren: SuperWonders behält eine eigene Kopie (ca. 3,6 GB) und funktioniert weiter, wenn du deine verschiebst oder löschst. Am Ort verwenden: keine Kopie, aber SuperWonders benötigt deinen RomFS-Ordner an Ort und Stelle.",
+         "Alles Erforderliche ist bereits im gewählten Ausgabeordner vorhanden. Starte das Spiel ohne Neukompilierung.",
+         "\n\nDein gewählter Ausgabeordner ist bereits ohne Neukompilierung spielbereit.",
+         "Erstellt den Spielcode und übersetzt Shader für SM3DW",
+         "Erstellt den Spielcode und übersetzt Shader für Wonder ",
+         " in den gewählten Ausgabeordner. Bereits erledigte Schritte werden übersprungen.",
+         "Aktiven Ausgabeordner im Dateimanager öffnen:\n",
+         "Ordner öffnen, in dem F2-PNG-Screenshots gespeichert werden:\n"},
+        // 3: Français
+        {"Emplacement où Super3D place tout ce qui est compilé depuis ExeFS et RomFS (code du jeu, shaders, fichiers extraits), ainsi que vos sauvegardes et paramètres.\nSi vous choisissez un dossier de sortie contenant déjà tout le nécessaire, aucune recompilation ne sera requise.",
+         "Emplacement où SuperWonders place tout ce qui est compilé depuis ExeFS et RomFS (code du jeu, shaders, fichiers extraits), ainsi que vos sauvegardes et paramètres.\nSi vous choisissez un dossier de sortie contenant déjà tout le nécessaire, aucune recompilation ne sera requise.",
+         "\n\nÉtat : Prêt à jouer", "\n\nÉtat : ", "\nActuel : ",
+         "Le dossier ExeFS de votre copie du jeu (versions 1.0.0 / 1.2.2). Il contient main et sdk.",
+         "Le dossier ExeFS de votre copie du jeu (versions 1.0.0 et 1.2.1 prises en charge). Il contient main et sdk.",
+         "\n\nVersion : ", "Le dossier RomFS de votre propre copie du jeu.",
+         "Prêt", " (Prêt)",
+         "Le dossier de sortie sélectionné contient déjà tous les fichiers compilés du jeu",
+         ". Aucune recompilation n'est nécessaire – vous pouvez jouer immédiatement.",
+         "\n\nÉtat du dossier de sortie : Prêt",
+         " – aucune recompilation nécessaire sauf si vous reconstruisez à partir de nouveaux fichiers.",
+         "Copier : Super3D conserve sa propre copie et continue de fonctionner si vous déplacez ou supprimez la vôtre. Utiliser sur place : aucune copie, mais Super3D a besoin que votre dossier RomFS reste à sa place.",
+         "Copier : SuperWonders conserve sa propre copie (environ 3,6 Go) et continue de fonctionner si vous déplacez ou supprimez la vôtre. Utiliser sur place : aucune copie, mais SuperWonders a besoin que votre dossier RomFS reste à sa place.",
+         "Tout le nécessaire est déjà présent dans le dossier de sortie sélectionné. Lancez le jeu sans recompiler.",
+         "\n\nLe dossier de sortie sélectionné est déjà prêt à jouer sans recompiler.",
+         "Compile le code du jeu et traduit les shaders pour SM3DW",
+         "Compile le code du jeu et traduit les shaders pour Wonder ",
+         " dans le dossier de sortie sélectionné. Les étapes déjà effectuées sont ignorées.",
+         "Ouvrir le dossier de sortie actif dans l'explorateur de fichiers :\n",
+         "Ouvrir le dossier où sont enregistrées les captures PNG (F2) :\n"},
+        // 4: Español
+        {"Donde Super3D guarda todo lo compilado desde ExeFS y RomFS (código del juego, shaders, archivos extraídos), además de tus partidas y ajustes.\nSi seleccionas una carpeta de salida que ya contiene todo lo necesario, no tendrás que recompilar.",
+         "Donde SuperWonders guarda todo lo compilado desde ExeFS y RomFS (código del juego, shaders, archivos extraídos), además de tus partidas y ajustes.\nSi seleccionas una carpeta de salida que ya contiene todo lo necesario, no tendrás que recompilar.",
+         "\n\nEstado: Listo para jugar", "\n\nEstado: ", "\nActual: ",
+         "La carpeta ExeFS de tu copia del juego (versiones 1.0.0 / 1.2.2). Contiene main y sdk.",
+         "La carpeta ExeFS de tu copia del juego (versiones 1.0.0 y 1.2.1 compatibles). Contiene main y sdk.",
+         "\n\nVersión: ", "La carpeta RomFS de tu propia copia del juego.",
+         "Listo", " (Listo)",
+         "La carpeta de salida seleccionada ya contiene todos los archivos compilados del juego",
+         ". No hace falta recompilar: puedes jugar de inmediato.",
+         "\n\nEstado de la carpeta de salida: Listo",
+         " - no hace falta recompilar salvo que reconstruyas desde archivos nuevos.",
+         "Copiar: Super3D guarda su propia copia y seguirá funcionando aunque muevas o borres la tuya. Usar en su ubicación: sin copia, pero Super3D necesita que tu carpeta RomFS permanezca donde está.",
+         "Copiar: SuperWonders guarda su propia copia (unos 3,6 GB) y seguirá funcionando aunque muevas o borres la tuya. Usar en su ubicación: sin copia, pero SuperWonders necesita que tu carpeta RomFS permanezca donde está.",
+         "Todo lo necesario ya está en la carpeta de salida seleccionada. Inicia el juego sin recompilar.",
+         "\n\nTu carpeta de salida seleccionada ya está lista para jugar sin recompilar.",
+         "Compila el código del juego y traduce los shaders de SM3DW",
+         "Compila el código del juego y traduce los shaders de Wonder ",
+         " en la carpeta de salida seleccionada. Se omiten los pasos ya completados.",
+         "Abrir la carpeta de salida activa en el gestor de archivos:\n",
+         "Abrir la carpeta donde se guardan las capturas PNG (F2):\n"},
+        // 5: 한국어
+        {"Super3D가 ExeFS와 RomFS에서 컴파일한 모든 파일(게임 코드, 셰이더, 추출 파일)과 저장 데이터, 설정을 저장하는 위치입니다.\n필요한 파일이 모두 들어 있는 출력 폴더를 선택하면 다시 컴파일하지 않아도 됩니다.",
+         "SuperWonders가 ExeFS와 RomFS에서 컴파일한 모든 파일(게임 코드, 셰이더, 추출 파일)과 저장 데이터, 설정을 저장하는 위치입니다.\n필요한 파일이 모두 들어 있는 출력 폴더를 선택하면 다시 컴파일하지 않아도 됩니다.",
+         "\n\n상태: 플레이 준비 완료", "\n\n상태: ", "\n현재 경로: ",
+         "보유한 게임 복사본의 ExeFS 폴더(1.0.0 / 1.2.2 버전)입니다. main과 sdk가 들어 있습니다.",
+         "보유한 게임 복사본의 ExeFS 폴더(1.0.0 및 1.2.1 버전 지원)입니다. main과 sdk가 들어 있습니다.",
+         "\n\n버전: ", "보유한 게임 복사본의 RomFS 폴더입니다.",
+         "준비 완료", " (준비 완료)",
+         "선택한 출력 폴더에 컴파일된 게임 파일이 모두 이미 들어 있습니다",
+         ". 다시 컴파일할 필요 없이 바로 플레이할 수 있습니다.",
+         "\n\n출력 폴더 상태: 준비 완료",
+         " - 새 파일로 다시 빌드하지 않는 한 재컴파일이 필요 없습니다.",
+         "복사: Super3D가 자체 사본을 보관하므로 원본을 이동하거나 삭제해도 계속 작동합니다. 현재 위치에서 사용: 복사하지 않지만 RomFS 폴더가 그 자리에 있어야 합니다.",
+         "복사: SuperWonders가 자체 사본(약 3.6 GB)을 보관하므로 원본을 이동하거나 삭제해도 계속 작동합니다. 현재 위치에서 사용: 복사하지 않지만 RomFS 폴더가 그 자리에 있어야 합니다.",
+         "필요한 모든 파일이 선택한 출력 폴더에 이미 있습니다. 재컴파일 없이 게임을 시작합니다.",
+         "\n\n선택한 출력 폴더는 재컴파일 없이 바로 플레이할 수 있습니다.",
+         "선택한 출력 폴더에 SM3DW의 게임 코드를 빌드하고 셰이더를 변환합니다",
+         "선택한 출력 폴더에 Wonder의 게임 코드를 빌드하고 셰이더를 변환합니다 ",
+         ". 이미 완료된 단계는 건너뜁니다.",
+         "파일 관리자에서 현재 출력 폴더 열기:\n",
+         "F2 PNG 스크린샷이 저장되는 폴더 열기:\n"},
+        // 6: 日本語
+        {"Super3D が ExeFS と RomFS からコンパイルしたすべてのファイル（ゲームコード、シェーダー、展開ファイル）およびセーブデータと設定を保存する場所です。\n必要なファイルがすべて揃った出力フォルダーを選べば、再コンパイルは不要です。",
+         "SuperWonders が ExeFS と RomFS からコンパイルしたすべてのファイル（ゲームコード、シェーダー、展開ファイル）およびセーブデータと設定を保存する場所です。\n必要なファイルがすべて揃った出力フォルダーを選べば、再コンパイルは不要です。",
+         "\n\n状態: プレイ可能", "\n\n状態: ", "\n現在: ",
+         "お持ちのゲームの ExeFS フォルダー（バージョン 1.0.0 / 1.2.2）です。main と sdk が含まれます。",
+         "お持ちのゲームの ExeFS フォルダー（1.0.0 および 1.2.1 対応）です。main と sdk が含まれます。",
+         "\n\nバージョン: ", "お持ちのゲームの RomFS フォルダーです。",
+         "準備完了", " (準備完了)",
+         "選択した出力フォルダーにはコンパイル済みゲームファイルがすべて揃っています",
+         "。再コンパイルは不要で、すぐにプレイできます。",
+         "\n\n出力フォルダーの状態: 準備完了",
+         " - 新しいファイルから再構築しない限り再コンパイル不要です。",
+         "コピー: Super3D 独自のコピーを保持するため、元のフォルダーを移動・削除しても動作します。この場所で使う: コピーせず、RomFS フォルダーが元の場所にある必要があります。",
+         "コピー: SuperWonders 独自のコピー（約 3.6 GB）を保持するため、元のフォルダーを移動・削除しても動作します。この場所で使う: コピーせず、RomFS フォルダーが元の場所にある必要があります。",
+         "必要なファイルはすべて選択中の出力フォルダーにあります。再コンパイルせずにゲームを起動します。",
+         "\n\n選択中の出力フォルダーは再コンパイルなしでプレイ可能です。",
+         "選択した出力フォルダーに SM3DW のゲームコードをビルドしシェーダーを変換します",
+         "選択した出力フォルダーに Wonder のゲームコードをビルドしシェーダーを変換します ",
+         "。完了済みの手順はスキップされます。",
+         "使用中の出力フォルダーをファイルマネージャーで開く:\n",
+         "F2 の PNG スクリーンショット保存先フォルダーを開く:\n"},
+        // 7: العربية
+        {"المكان الذي يضع فيه Super3D كل ما تم بناءه من ExeFS و RomFS (كود اللعبة، المظللات، الملفات المستخرجة)، بالإضافة إلى ملفات الحفظ والإعدادات.\nإذا اخترت مجلد إخراج يحتوي بالفعل على كل ما يلزم، فلن تحتاج لإعادة البناء.",
+         "المكان الذي يضع فيه SuperWonders كل ما تم بناءه من ExeFS و RomFS (كود اللعبة، المظللات، الملفات المستخرجة)، بالإضافة إلى ملفات الحفظ والإعدادات.\nإذا اخترت مجلد إخراج يحتوي بالفعل على كل ما يلزم، فلن تحتاج لإعادة البناء.",
+         "\n\nالحالة: جاهز للعب", "\n\nالحالة: ", "\nالحالي: ",
+         "مجلد ExeFS لنسختك الخاصة من اللعبة (الإصدار 1.0.0 / 1.2.2). يحتوي على main و sdk.",
+         "مجلد ExeFS لنسختك الخاصة من اللعبة (الإصداران 1.0.0 و 1.2.1 مدعومان). يحتوي على main و sdk.",
+         "\n\nالإصدار: ", "مجلد RomFS لنسختك الخاصة من اللعبة.",
+         "جاهز", " (جاهز)",
+         "يحتوي مجلد الإخراج المحدد بالفعل على جميع ملفات اللعبة المترجمة",
+         ". لا يلزم إعادة الترجمة - يمكنك اللعب فوراً.",
+         "\n\nحالة مجلد الإخراج: جاهز",
+         " - لا يلزم إعادة البناء إلا إذا أعدت البناء من ملفات جديدة.",
+         "نسخ: يحتفظ Super3D بنسخته الخاصة، فيستمر بالعمل إذا نقلت نسختك أو حذفتها. استخدم في مكانه: بدون نسخ، لكن Super3D يحتاج بقاء مجلد RomFS في مكانه.",
+         "نسخ: يحتفظ SuperWonders بنسخته الخاصة (حوالي 3.6 غيغابايت)، فيستمر بالعمل إذا نقلت نسختك أو حذفتها. استخدم في مكانه: بدون نسخ، لكن SuperWonders يحتاج بقاء مجلد RomFS في مكانه.",
+         "كل ما يلزم موجود بالفعل في مجلد الإخراج المحدد. ابدأ اللعبة دون إعادة البناء.",
+         "\n\nمجلد الإخراج المحدد جاهز للعب بالفعل دون إعادة البناء.",
+         "يبني كود اللعبة ويترجم المظللات لـ SM3DW",
+         "يبني كود اللعبة ويترجم المظللات لـ Wonder ",
+         " في مجلد الإخراج المحدد. يتم تخطي الخطوات المكتملة بالفعل.",
+         "افتح مجلد الإخراج النشط في مدير الملفات:\n",
+         "افتح المجلد الذي تُحفظ فيه لقطات شاشة F2 بصيغة PNG:\n"},
+        // 8: Русский
+        {"Место, куда Super3D сохраняет всё собранное из ExeFS и RomFS (код игры, шейдеры, распакованные файлы), а также сохранения и настройки.\nЕсли выбрать папку вывода, где уже есть всё необходимое, перекомпиляция не потребуется.",
+         "Место, куда SuperWonders сохраняет всё собранное из ExeFS и RomFS (код игры, шейдеры, распакованные файлы), а также сохранения и настройки.\nЕсли выбрать папку вывода, где уже есть всё необходимое, перекомпиляция не потребуется.",
+         "\n\nСтатус: Готово к игре", "\n\nСтатус: ", "\nСейчас: ",
+         "Папка ExeFS вашей собственной копии игры (версии 1.0.0 / 1.2.2). Содержит main и sdk.",
+         "Папка ExeFS вашей собственной копии игры (поддерживаются 1.0.0 и 1.2.1). Содержит main и sdk.",
+         "\n\nВерсия: ", "Папка RomFS вашей собственной копии игры.",
+         "Готово", " (Готово)",
+         "Выбранная папка вывода уже содержит все скомпилированные файлы игры",
+         ". Перекомпиляция не нужна — можно играть сразу.",
+         "\n\nСтатус папки вывода: Готово",
+         " — перекомпиляция не нужна, если вы не пересобираете из новых файлов.",
+         "Копировать: Super3D хранит собственную копию и продолжит работать, даже если вы переместите или удалите свою. Использовать на месте: без копирования, но папка RomFS должна оставаться на месте.",
+         "Копировать: SuperWonders хранит собственную копию (около 3,6 ГБ) и продолжит работать, даже если вы переместите или удалите свою. Использовать на месте: без копирования, но папка RomFS должна оставаться на месте.",
+         "Всё необходимое уже есть в выбранной папке вывода. Запустить игру без перекомпиляции.",
+         "\n\nВыбранная папка вывода уже готова к игре без перекомпиляции.",
+         "Собирает код игры и транслирует шейдеры для SM3DW",
+         "Собирает код игры и транслирует шейдеры для Wonder ",
+         " в выбранную папку вывода. Уже выполненные шаги пропускаются.",
+         "Открыть активную папку вывода в проводнике:\n",
+         "Открыть папку, куда сохраняются PNG-скриншоты (F2):\n"},
+        // 9: Türkçe
+        {"Super3D'nin ExeFS ve RomFS'den derlediği her şeyi (oyun kodu, gölgelendiriciler, çıkarılan dosyalar) ve kayıtlarınızla ayarlarınızı koyduğu yer.\nGerekli her şeyi zaten içeren bir çıktı klasörü seçerseniz yeniden derlemeniz gerekmez.",
+         "SuperWonders'ın ExeFS ve RomFS'den derlediği her şeyi (oyun kodu, gölgelendiriciler, çıkarılan dosyalar) ve kayıtlarınızla ayarlarınızı koyduğu yer.\nGerekli her şeyi zaten içeren bir çıktı klasörü seçerseniz yeniden derlemeniz gerekmez.",
+         "\n\nDurum: Oynamaya hazır", "\n\nDurum: ", "\nŞu an: ",
+         "Kendi oyun kopyanızın ExeFS klasörü (sürüm 1.0.0 / 1.2.2). main ve sdk dosyalarını içerir.",
+         "Kendi oyun kopyanızın ExeFS klasörü (1.0.0 ve 1.2.1 desteklenir). main ve sdk dosyalarını içerir.",
+         "\n\nSürüm: ", "Kendi oyun kopyanızın RomFS klasörü.",
+         "Hazır", " (Hazır)",
+         "Seçilen çıktı klasörü derlenmiş tüm oyun dosyalarını zaten içeriyor",
+         ". Yeniden derleme gerekmez; hemen oynayabilirsiniz.",
+         "\n\nÇıktı klasörü durumu: Hazır",
+         " - yeni dosyalardan yeniden derlemediğiniz sürece yeniden derleme gerekmez.",
+         "Kopyala: Super3D kendi kopyasını tutar; sizinkini taşır veya silerseniz çalışmaya devam eder. Yerinde kullan: kopyalanmaz, ancak Super3D RomFS klasörünüzü yerinde ister.",
+         "Kopyala: SuperWonders kendi kopyasını (yaklaşık 3,6 GB) tutar; sizinkini taşır veya silerseniz çalışmaya devam eder. Yerinde kullan: kopyalanmaz, ancak SuperWonders RomFS klasörünüzü yerinde ister.",
+         "Gerekli her şey seçilen çıktı klasöründe zaten mevcut. Oyunu yeniden derlemeden başlatın.",
+         "\n\nSeçtiğiniz çıktı klasörü yeniden derlemeden oynamaya zaten hazır.",
+         "Seçilen çıktı klasörüne SM3DW için oyun kodunu derler ve gölgelendiricileri çevirir",
+         "Seçilen çıktı klasörüne Wonder için oyun kodunu derler ve gölgelendiricileri çevirir ",
+         ". Zaten tamamlanmış adımlar atlanır.",
+         "Etkin çıktı klasörünü dosya yöneticinizde açın:\n",
+         "F2 PNG ekran görüntülerinin kaydedildiği klasörü açın:\n"},
+        // 10: Nederlands
+        {"Waar Super3D alles opslaat dat uit ExeFS en RomFS is gecompileerd (spelcode, shaders, uitgepakte bestanden), plus je opgeslagen spellen en instellingen.\nAls je een uitvoermap kiest die al alles bevat, hoef je niet opnieuw te compileren.",
+         "Waar SuperWonders alles opslaat dat uit ExeFS en RomFS is gecompileerd (spelcode, shaders, uitgepakte bestanden), plus je opgeslagen spellen en instellingen.\nAls je een uitvoermap kiest die al alles bevat, hoef je niet opnieuw te compileren.",
+         "\n\nStatus: Klaar om te spelen", "\n\nStatus: ", "\nNu: ",
+         "De ExeFS-map van je eigen kopie van het spel (versie 1.0.0 / 1.2.2). Bevat main en sdk.",
+         "De ExeFS-map van je eigen kopie van het spel (versies 1.0.0 en 1.2.1 ondersteund). Bevat main en sdk.",
+         "\n\nVersie: ", "De RomFS-map van je eigen kopie van het spel.",
+         "Gereed", " (Gereed)",
+         "De geselecteerde uitvoermap bevat al alle gecompileerde spelbestanden",
+         ". Opnieuw compileren is niet nodig – je kunt meteen spelen.",
+         "\n\nStatus uitvoermap: Gereed",
+         " – opnieuw compileren is niet nodig, tenzij je opnieuw bouwt vanaf nieuwe bestanden.",
+         "Kopiëren: Super3D bewaart een eigen kopie, dus het blijft werken als je de jouwe verplaatst of verwijdert. Ter plekke gebruiken: geen kopie, maar Super3D heeft je RomFS-map op zijn plek nodig.",
+         "Kopiëren: SuperWonders bewaart een eigen kopie (ongeveer 3,6 GB), dus het blijft werken als je de jouwe verplaatst of verwijdert. Ter plekke gebruiken: geen kopie, maar SuperWonders heeft je RomFS-map op zijn plek nodig.",
+         "Alles wat nodig is staat al in de geselecteerde uitvoermap. Start het spel zonder opnieuw te compileren.",
+         "\n\nDe geselecteerde uitvoermap is al klaar om te spelen zonder opnieuw te compileren.",
+         "Bouwt de spelcode en vertaalt shaders voor SM3DW",
+         "Bouwt de spelcode en vertaalt shaders voor Wonder ",
+         " in de geselecteerde uitvoermap. Al voltooide stappen worden overgeslagen.",
+         "Open de actieve uitvoermap in je bestandsbeheerder:\n",
+         "Open de map waarin F2 PNG-screenshots worden opgeslagen:\n"},
+        // 11: 简体中文
+        {"Super3D 保存从 ExeFS 和 RomFS 编译的全部内容（游戏代码、着色器、提取的文件）以及你的存档和设置的位置。\n如果你选择的输出文件夹已包含所需的一切，则无需重新编译。",
+         "SuperWonders 保存从 ExeFS 和 RomFS 编译的全部内容（游戏代码、着色器、提取的文件）以及你的存档和设置的位置。\n如果你选择的输出文件夹已包含所需的一切，则无需重新编译。",
+         "\n\n状态：已可游玩", "\n\n状态：", "\n当前：",
+         "你自己的游戏副本中的 ExeFS 文件夹（支持 1.0.0 / 1.2.2 版本），包含 main 和 sdk。",
+         "你自己的游戏副本中的 ExeFS 文件夹（支持 1.0.0 和 1.2.1 版本），包含 main 和 sdk。",
+         "\n\n版本：", "你自己的游戏副本中的 RomFS 文件夹。",
+         "就绪", "（就绪）",
+         "所选输出文件夹已包含所有编译好的游戏文件",
+         "。无需重新编译，可以立即开始游戏。",
+         "\n\n输出文件夹状态：就绪",
+         " - 除非从新文件重新构建，否则无需重新编译。",
+         "复制：Super3D 会保留自己的副本，即使你移动或删除原文件夹也能继续运行。原地使用：不复制，但需要你的 RomFS 文件夹保持在原位。",
+         "复制：SuperWonders 会保留自己的副本（约 3.6 GB），即使你移动或删除原文件夹也能继续运行。原地使用：不复制，但需要你的 RomFS 文件夹保持在原位。",
+         "所选输出文件夹中已具备所需的一切。无需重新编译即可启动游戏。",
+         "\n\n你选择的输出文件夹已就绪，无需重新编译即可游玩。",
+         "在所选输出文件夹中构建 SM3DW 游戏代码并转译着色器",
+         "在所选输出文件夹中构建 Wonder 游戏代码并转译着色器 ",
+         "。已完成的步骤将会跳过。",
+         "在文件管理器中打开当前输出文件夹：\n",
+         "打开保存 F2 PNG 截图的文件夹：\n"},
+        // 12: 繁體中文
+        {"Super3D 儲存從 ExeFS 與 RomFS 編譯的所有內容（遊戲程式碼、著色器、擷取檔案）以及存檔與設定的位置。\n若你選擇的輸出資料夾已包含所需的一切，就不必重新編譯。",
+         "SuperWonders 儲存從 ExeFS 與 RomFS 編譯的所有內容（遊戲程式碼、著色器、擷取檔案）以及存檔與設定的位置。\n若你選擇的輸出資料夾已包含所需的一切，就不必重新編譯。",
+         "\n\n狀態：已可遊玩", "\n\n狀態：", "\n目前：",
+         "你自己的遊戲複本中的 ExeFS 資料夾（支援 1.0.0 / 1.2.2 版本），內含 main 與 sdk。",
+         "你自己的遊戲複本中的 ExeFS 資料夾（支援 1.0.0 與 1.2.1 版本），內含 main 與 sdk。",
+         "\n\n版本：", "你自己的遊戲複本中的 RomFS 資料夾。",
+         "就緒", "（就緒）",
+         "所選輸出資料夾已包含所有編譯完成的遊戲檔案",
+         "。無須重新編譯，可立即開始遊玩。",
+         "\n\n輸出資料夾狀態：就緒",
+         " - 除非使用新檔案重新建置，否則無須重新編譯。",
+         "複製：Super3D 會保留自己的複本，即使你移動或刪除原資料夾仍可正常運作。原地使用：不複製，但需要你的 RomFS 資料夾保留在原位。",
+         "複製：SuperWonders 會保留自己的複本（約 3.6 GB），即使你移動或刪除原資料夾仍可正常運作。原地使用：不複製，但需要你的 RomFS 資料夾保留在原位。",
+         "所選輸出資料夾中已具備所需的一切。無須重新編譯即可啟動遊戲。",
+         "\n\n你選擇的輸出資料夾已就緒，無須重新編譯即可遊玩。",
+         "在所選輸出資料夾中建置 SM3DW 遊戲程式碼並轉譯著色器",
+         "在所選輸出資料夾中建置 Wonder 遊戲程式碼並轉譯著色器 ",
+         "。已完成的步驟將會略過。",
+         "在檔案管理員中開啟目前的輸出資料夾：\n",
+         "開啟儲存 F2 PNG 截圖的資料夾：\n"},
+    };
+    const int lang = std::clamp(overlay::menu_language(), 0, 12);
+    const FilesPageText& ft = kFilesText[lang];
     rows::begin("##files", ImGui::GetContentRegionAvail().y);
     rows::section(lt(LtYourGameFiles));
     const std::string cur_out = plat::data_root();
     const std::string out_val = fit_path(cur_out, lt(LtOutputFolder));
-    std::string out_desc =
-        "Where SuperWonders places everything compiled from ExeFS and RomFS (game code, shaders, extracted files), plus "
-        "your saves and settings.\n"
-        "If you select an output folder that already contains everything needed, you won't have to recompile.";
+    std::string out_desc = ft.out_desc_w;
     if (g->status.ready == Ready::Yes) {
-        out_desc += "\n\nStatus: Ready to play" +
+        out_desc += ft.status_ready +
                     (g->status.installed_version.empty() ? std::string() : " (Wonder " + g->status.installed_version + ")");
     } else {
-        out_desc += "\n\nStatus: " + g->status.why;
+        out_desc += ft.status_prefix + g->status.why;
     }
-    out_desc += "\nNow: " + cur_out;
+    out_desc += ft.now_prefix + cur_out;
     if (rows::action(lt(LtOutputFolder), out_val.c_str(), out_desc.c_str(), true, g->status.ready == Ready::Yes))
         browse_open(3);
 
     const std::string exefs = g->config.exefs.empty() ? lt(LtChoose) : fit_path(g->config.exefs, lt(LtExeFS));
-    std::string exefs_desc =
-        "The ExeFS folder of your own copy of the game (versions 1.0.0 and 1.2.1 supported). It holds main and sdk.";
+    std::string exefs_desc = ft.exefs_desc_w;
     if (!g->config.exefs.empty()) {
-        exefs_desc += "\n\nVersion: " + g->exefs_info.summary;
+        exefs_desc += ft.ver_prefix + g->exefs_info.summary;
         if (!g->exefs_info.build_id.empty()) exefs_desc += "\nBuild ID: " + g->exefs_info.build_id.substr(0, 16);
-        exefs_desc += "\nNow: " + g->config.exefs;
+        exefs_desc += ft.now_prefix + g->config.exefs;
     }
     if (rows::action(lt(LtExeFS), exefs.c_str(), exefs_desc.c_str(), true)) browse_open(1);
 
     const std::string romfs = g->config.romfs.empty() ? lt(LtChoose) : fit_path(g->config.romfs, lt(LtRomFSFolder));
-    std::string romfs_desc = "The RomFS folder of your own copy of the game.";
+    std::string romfs_desc = ft.romfs_desc;
     if (!g->config.romfs.empty()) {
-        romfs_desc += "\n\nVersion: " + g->romfs_info.summary + "\nNow: " + g->config.romfs;
+        romfs_desc += ft.ver_prefix + g->romfs_info.summary + ft.now_prefix + g->config.romfs;
     }
     if (rows::action(lt(LtRomFSFolder), romfs.c_str(), romfs_desc.c_str(), true)) browse_open(2);
 
@@ -948,14 +1367,14 @@ void page_files() {
     std::string ver_desc = g->pair_info.detail;
     const bool has_inputs = !g->config.exefs.empty() || !g->config.romfs.empty();
     if (!has_inputs && g->status.ready == Ready::Yes) {
-        ver_val = g->status.installed_version.empty() ? "Ready" : g->status.installed_version + " (Ready)";
-        ver_desc = "The selected output folder already contains all compiled game files" +
+        ver_val = g->status.installed_version.empty() ? std::string(ft.ready_badge) : g->status.installed_version + ft.ready_suffix;
+        ver_desc = ft.ready_no_recomp_1 +
                    (g->status.installed_version.empty() ? std::string() : " (" + g->status.installed_version + ")") +
-                   ". No recompilation is needed - you can play immediately.";
+                   ft.ready_no_recomp_2;
     } else if (g->status.ready == Ready::Yes) {
-        ver_desc += "\n\nOutput folder status: Ready" +
+        ver_desc += ft.out_status_ready +
                     (g->status.installed_version.empty() ? std::string() : " (" + g->status.installed_version + ")") +
-                    " - no recompilation needed unless you rebuild from new files.";
+                    ft.out_status_suffix;
     }
     rows::action(lt(LtGameVersion), ver_val.c_str(), ver_desc.c_str(), true,
                  g->pair_info.state == PairState::Compatible || (!has_inputs && g->status.ready == Ready::Yes));
@@ -963,36 +1382,29 @@ void page_files() {
     const char* const modes[] = {lt(LtUseInPlace), lt(LtCopyIt)};
     // Both RomFS rows share a translated label, so give the storage mode its own ID scope.
     ImGui::PushID("romfs-storage-mode");
-    rows::choice(lt(LtRomFSFolder), &g->config.romfs_copy, modes, 2, 1,
-                 "Copy it: SuperWonders keeps its own copy (about 3.6 GB), so it keeps working if you move or delete "
-                 "yours. Use it in place: no copy, but SuperWonders needs your RomFS folder where it is.");
+    rows::choice(lt(LtRomFSFolder), &g->config.romfs_copy, modes, 2, 1, ft.storage_desc_w);
     ImGui::PopID();
 
     rows::section(lt(LtSetUp));
     const bool ready = g->status.ready == Ready::Yes;
-    if (ready && rows::action(lt(LtPlay), lt(LtStart),
-                              "Everything required is already present in the selected output folder. Start the game "
-                              "without recompiling.",
-                              true, true))
+    if (ready && rows::action(lt(LtPlay), lt(LtStart), ft.start_no_recomp, true, true))
         g->play = true;
     const bool pair_ok = g->pair_info.state == PairState::Compatible;
     std::string why;
     if (!pair_ok) {
         why = g->pair_info.detail;
         if (ready)
-            why += "\n\nYour selected output folder is already ready to play without recompiling.";
+            why += ft.already_ready;
     } else {
-        why = "Builds the game code and translates shaders for Wonder " + g->exefs_info.version +
-              " into the selected output folder. Steps that are already done are skipped.";
+        why = std::string(ft.build_w) + g->exefs_info.version + ft.build_suffix;
     }
     if (!pair_ok) rows::disable_next();
     if (rows::action(ready ? lt(LtSetUpAgain) : lt(LtSetUpGameFiles), "", why.c_str(), true, pair_ok && !ready))
         start_setup();
-    if (rows::action(lt(LtOpenDataFolder), "",
-                     ("Open the active output folder in your file manager:\n" + cur_out).c_str(), true))
+    if (rows::action(lt(LtOpenDataFolder), "", (std::string(ft.open_out_desc) + cur_out).c_str(), true))
         plat::open_folder(cur_out);
     if (rows::action(lt(LtOpenScreenshotsFolder), "",
-                     ("Open the folder where F2 PNG screenshots are saved:\n" + cur_out + "/screenshots").c_str(), true)) {
+                     (std::string(ft.open_shots_desc) + cur_out + "/screenshots").c_str(), true)) {
         const std::string shots = cur_out + "/screenshots";
         plat::make_dirs(shots);
         plat::open_folder(shots);
@@ -1543,9 +1955,126 @@ void profile_dialog(bool open) {
 }
 
 void page_settings() {
+    struct SettingsPageText {
+        const char* profiles;
+        const char* profiles_desc;
+        const char* cam_sens;
+        const char* cam_sens_desc;
+        const char* fov;
+        const char* fov_desc;
+        const char* open_settings_desc;
+    };
+    static constexpr SettingsPageText kSettingsPageText[13] = {
+        // 0: English
+        {"Profiles",
+         "Create and select local profiles and set their names or JPEG icons.",
+         "Camera sensitivity",
+         "In-game camera rotation speed multiplier (Bowser's Fury / right stick).",
+         "Field of view",
+         "Adjusts the 3D camera field of view in both 3D World and Bowser's Fury.",
+         "Display, graphics, audio, controls and the overlay: the same settings as the in-game menu (F1, or Minus + Plus held). Saved in pc-settings.ini."},
+        // 1: Italiano
+        {"Profili",
+         "Crea e seleziona profili locali e imposta nome o icona JPEG.",
+         "Sensibilità telecamera",
+         "Moltiplicatore di velocità rotazione della telecamera in gioco (Bowser's Fury / levetta destra).",
+         "Campo visivo (FOV)",
+         "Regola il campo visivo della telecamera 3D sia in 3D World che in Bowser's Fury.",
+         "Schermo, grafica, audio, controlli e overlay: le stesse impostazioni del menu di gioco (F1, oppure Meno + Più tenuti premuti). Salvate in pc-settings.ini."},
+        // 2: Deutsch
+        {"Profile",
+         "Lokale Profile erstellen und auswählen sowie Namen oder JPEG-Symbole festlegen.",
+         "Kameraempfindlichkeit",
+         "Multiplikator für die Kameradrehgeschwindigkeit im Spiel (Bowser's Fury / rechter Stick).",
+         "Sichtfeld (FOV)",
+         "Passt das 3D-Kamerasichtfeld in 3D World und Bowser's Fury an.",
+         "Anzeige, Grafik, Audio, Steuerung und Overlay: dieselben Einstellungen wie im Spielmenü (F1 oder Minus + Plus gedrückt halten). Gespeichert in pc-settings.ini."},
+        // 3: Français
+        {"Profils",
+         "Créez et sélectionnez des profils locaux et définissez leurs noms ou icônes JPEG.",
+         "Sensibilité caméra",
+         "Multiplicateur de vitesse de rotation de la caméra en jeu (Bowser's Fury / stick droit).",
+         "Champ de vision (FOV)",
+         "Ajuste le champ de vision 3D dans 3D World et Bowser's Fury.",
+         "Affichage, graphismes, audio, contrôles et overlay : les mêmes paramètres que le menu en jeu (F1, ou Moins + Plus maintenus). Enregistrés dans pc-settings.ini."},
+        // 4: Español
+        {"Perfiles",
+         "Crea y selecciona perfiles locales y configura sus nombres o iconos JPEG.",
+         "Sensibilidad de cámara",
+         "Multiplicador de velocidad de rotación de la cámara en el juego (Bowser's Fury / stick derecho).",
+         "Campo de visión (FOV)",
+         "Ajusta el campo de visión de la cámara 3D tanto en 3D World como en Bowser's Fury.",
+         "Pantalla, gráficos, audio, controles y superposición: los mismos ajustes que el menú del juego (F1, o Menos + Más mantenidos). Guardados en pc-settings.ini."},
+        // 5: 한국어
+        {"프로필",
+         "로컬 프로필을 만들고 선택하며 이름이나 JPEG 아이콘을 설정합니다.",
+         "카메라 감도",
+         "게임 내 카메라 회전 속도 배율(바우저 퓨리 / 오른쪽 스틱)입니다.",
+         "시야각 (FOV)",
+         "3D 월드와 바우저 퓨리 모두에서 3D 카메라 시야각을 조절합니다.",
+         "화면, 그래픽, 오디오, 조작 및 오버레이: 게임 내 메뉴(F1 또는 마이너스 + 플러스 길게 누르기)와 동일한 설정입니다. pc-settings.ini에 저장됩니다."},
+        // 6: 日本語
+        {"プロフィール",
+         "ローカルプロフィールの作成・選択、名前や JPEG アイコンの設定を行います。",
+         "カメラ感度",
+         "ゲーム内カメラの回転速度倍率（フューリーワールド / 右スティック）です。",
+         "視野角 (FOV)",
+         "3Dワールドとフューリーワールドの両方で3Dカメラの視野角を調整します。",
+         "画面、グラフィック、オーディオ、操作、オーバーレイ：ゲーム内メニュー（F1、または －＋＋ 長押し）と同じ設定です。pc-settings.ini に保存されます。"},
+        // 7: العربية
+        {"الملفات الشخصية",
+         "أنشئ واختر ملفات شخصية محلية وحدد أسماءها أو أيقونات JPEG الخاصة بها.",
+         "حساسية الكاميرا",
+         "مضاعف سرعة دوران الكاميرا داخل اللعبة (Bowser's Fury / العصا اليمنى).",
+         "مجال الرؤية (FOV)",
+         "يضبط مجال رؤية الكاميرا ثلاثية الأبعاد في كل من 3D World و Bowser's Fury.",
+         "العرض والرسومات والصوت والتحكم والتراكب: نفس إعدادات القائمة داخل اللعبة (F1، أو الضغط مطولاً على ناقص + زائد). تُحفظ في pc-settings.ini."},
+        // 8: Русский
+        {"Профили",
+         "Создавайте и выбирайте локальные профили, задавайте их имена и значки JPEG.",
+         "Чувствительность камеры",
+         "Множитель скорости вращения камеры в игре (Bowser's Fury / правый стик).",
+         "Поле зрения (FOV)",
+         "Регулирует поле зрения 3D-камеры как в 3D World, так и в Bowser's Fury.",
+         "Экран, графика, звук, управление и оверлей: те же настройки, что и в игровом меню (F1 или удерживайте Минус + Плюс). Сохраняются в pc-settings.ini."},
+        // 9: Türkçe
+        {"Profiller",
+         "Yerel profiller oluşturun, seçin ve adlarını veya JPEG simgelerini ayarlayın.",
+         "Kamera hassasiyeti",
+         "Oyun içi kamera dönüş hızı çarpanı (Bowser's Fury / sağ çubuk).",
+         "Görüş alanı (FOV)",
+         "Hem 3D World hem de Bowser's Fury'de 3D kamera görüş alanını ayarlar.",
+         "Ekran, grafik, ses, kontroller ve katman: oyun içi menüyle aynı ayarlar (F1 veya Eksi + Artı basılı tutun). pc-settings.ini dosyasına kaydedilir."},
+        // 10: Nederlands
+        {"Profielen",
+         "Maak en selecteer lokale profielen en stel hun naam of JPEG-pictogram in.",
+         "Cameragevoeligheid",
+         "Vermenigvuldigingsfactor voor de draaisnelheid van de camera in het spel (Bowser's Fury / rechterstick).",
+         "Gezichtsveld (FOV)",
+         "Past het 3D-cameragezichtsveld aan in zowel 3D World als Bowser's Fury.",
+         "Beeld, graphics, audio, besturing en de overlay: dezelfde instellingen als het menu in het spel (F1, of Min + Plus ingedrukt houden). Opgeslagen in pc-settings.ini."},
+        // 11: 简体中文
+        {"档案",
+         "创建和选择本地档案，并设置其名称或 JPEG 图标。",
+         "视角灵敏度",
+         "游戏内视角旋转速度倍率（狂怒世界 / 右摇杆）。",
+         "视野 (FOV)",
+         "调整 3D 世界和狂怒世界中的 3D 相机视野。",
+         "显示、图形、音频、控制和悬浮窗：与游戏内菜单（F1，或长按减号 + 加号）相同的设置。保存在 pc-settings.ini 中。"},
+        // 12: 繁體中文
+        {"檔案",
+         "建立和選擇本機檔案，並設定其名稱或 JPEG 圖示。",
+         "視角靈敏度",
+         "遊戲內視角旋轉速度倍率（狂怒世界 / 右搖桿）。",
+         "視野 (FOV)",
+         "調整 3D 世界與狂怒世界中的 3D 相機視野。",
+         "顯示、圖形、音訊、控制與懸浮窗：與遊戲內選單（F1，或長按減號 + 加號）相同的設定。儲存在 pc-settings.ini 中。"},
+    };
+    const int lang = std::clamp(overlay::menu_language(), 0, 12);
+    const SettingsPageText& st = kSettingsPageText[lang];
     rows::begin("##settings", ImGui::GetContentRegionAvail().y);
     rows::section(lt(LtSettings));
-    const bool open_profiles = rows::action("Profiles", "", "Create and select local profiles and set their names or JPEG icons.", true);
+    const bool open_profiles = rows::action(st.profiles, "", st.profiles_desc, true);
     static constexpr const char* kAspectText[13][3] = {
         {"Aspect ratio", "Takes effect the next time the game starts.", "16:9 (original)"},
         {"Formato schermo", "Si applica al prossimo avvio del gioco.", "16:9 (originale)"},
@@ -1561,45 +2090,143 @@ void page_settings() {
         {"画面比例", "将在下次启动游戏时生效。", "16:9 (原始)"},
         {"畫面比例", "將在下次啟動遊戲時生效。", "16:9 (原始)"},
     };
-    const int lang = std::clamp(overlay::menu_language(), 0, 12);
     const char* aspect_names[] = {kAspectText[lang][2], "21:9", "32:9", "16:10"};
     int aspect = overlay::aspect_ratio();
     if (rows::choice(kAspectText[lang][0], &aspect, aspect_names, 4, 0, kAspectText[lang][1]))
         overlay::set_aspect_ratio(aspect);
-    if (rows::action(lt(LtOpenSettings), "", "Display, graphics, audio, controls and the overlay: the same settings as "
-                                          "the in-game menu (F1, or Minus + Plus held). Saved in pc-settings.ini.",
-                     true, true))
+    if (rows::action(lt(LtOpenSettings), "", st.open_settings_desc, true, true))
         overlay::toggle();
     rows::end();
     profile_dialog(open_profiles);
 }
 
 void page_mods() {
+    struct ModsPageText {
+        const char* no_mods;
+        const char* no_mods_desc;
+        const char* mod_desc;
+        const char* open_mods_desc;
+        const char* refresh_desc;
+    };
+    static constexpr ModsPageText kModsPageText[13] = {
+        // 0: English
+        {"No mods yet",
+         "Put each mod in a folder of its own in the mods folder. A mod holds a romfs folder (romfs/, or contents/<title id>/romfs/ as Switch mods come).",
+         "Its files go over the game's. Mods load in name order; the first with a file wins. Applies the next time the game starts.",
+         "Add, remove or rename mods there.",
+         "Read the mods folder again."},
+        // 1: Italiano
+        {"Nessuna mod presente",
+         "Metti ogni mod in una propria cartella dentro la cartella mods. Ogni mod contiene una cartella romfs (romfs/, oppure contents/<title id>/romfs/ come le mod Switch).",
+         "I suoi file sostituiscono quelli del gioco. Le mod si caricano in ordine alfabetico; vince la prima con un file. Si applica al prossimo avvio.",
+         "Aggiungi, rimuovi o rinomina le mod qui.",
+         "Rileggi la cartella delle mod."},
+        // 2: Deutsch
+        {"Noch keine Mods",
+         "Lege jede Mod in einen eigenen Ordner im Mods-Ordner. Eine Mod enthält einen romfs-Ordner (romfs/ oder contents/<title id>/romfs/ wie bei Switch-Mods).",
+         "Ihre Dateien überschreiben die des Spiels. Mods werden nach Namen sortiert geladen; die erste mit einer Datei gewinnt. Wirkt beim nächsten Spielstart.",
+         "Mods dort hinzufügen, entfernen oder umbenennen.",
+         "Mods-Ordner erneut einlesen."},
+        // 3: Français
+        {"Aucun mod pour le moment",
+         "Placez chaque mod dans son propre dossier dans le dossier mods. Un mod contient un dossier romfs (romfs/, ou contents/<title id>/romfs/ comme les mods Switch).",
+         "Ses fichiers remplacent ceux du jeu. Les mods se chargent par ordre alphabétique ; le premier ayant un fichier l'emporte. S'applique au prochain lancement.",
+         "Ajoutez, supprimez ou renommez des mods ici.",
+         "Relire le dossier des mods."},
+        // 4: Español
+        {"Sin mods todavía",
+         "Coloca cada mod en su propia carpeta dentro de la carpeta mods. Un mod contiene una carpeta romfs (romfs/, o contents/<title id>/romfs/ como los mods de Switch).",
+         "Sus archivos sobrescriben los del juego. Los mods se cargan por orden alfabético; gana el primero con un archivo. Se aplica al próximo inicio.",
+         "Añade, elimina o renombra mods ahí.",
+         "Volver a leer la carpeta de mods."},
+        // 5: 한국어
+        {"모드가 아직 없습니다",
+         "각 모드를 mods 폴더 안의 개별 폴더에 넣으세요. 모드에는 romfs 폴더(romfs/ 또는 Switch 모드 형식의 contents/<title id>/romfs/)가 들어 있어야 합니다.",
+         "게임 파일 위에 덮어씌워집니다. 모드는 이름순으로 로드되며, 같은 파일이 있으면 먼저 로드된 모드가 우선합니다. 다음 실행 시 적용됩니다.",
+         "여기서 모드를 추가, 삭제 또는 이름 변경할 수 있습니다.",
+         "mods 폴더를 다시 읽습니다."},
+        // 6: 日本語
+        {"MOD がありません",
+         "各 MOD を mods フォルダー内の個別フォルダーに入れてください。MOD には romfs フォルダー（romfs/ または Switch 用 MOD の contents/<title id>/romfs/）が含まれます。",
+         "ゲームのファイルに上書きされます。MOD は名前順に読み込まれ、同じファイルがある場合は先のものが優先されます。次回起動時に適用されます。",
+         "ここで MOD の追加・削除・名前変更ができます。",
+         "mods フォルダーを再読み込みします。"},
+        // 7: العربية
+        {"لا توجد تعديلات بعد",
+         "ضع كل تعديل في مجلد خاص به داخل مجلد mods. يحتوي التعديل على مجلد romfs (بصيغة romfs/ أو contents/<title id>/romfs/ مثل تعديلات Switch).",
+         "تحل ملفاته محل ملفات اللعبة. تُحمّل التعديلات حسب ترتيب الاسم؛ والأول الذي يحتوي على الملف يفوز. يُطبّق عند التشغيل التالي.",
+         "أضف أو أزل أو أعد تسمية التعديلات هناك.",
+         "أعد قراءة مجلد التعديلات."},
+        // 8: Русский
+        {"Модов пока нет",
+         "Поместите каждый мод в отдельную папку внутри папки mods. Мод содержит папку romfs (romfs/ или contents/<title id>/romfs/, как у модов Switch).",
+         "Его файлы заменяют файлы игры. Моды загружаются по алфавиту; приоритет у первого. Вступит в силу при следующем запуске.",
+         "Добавляйте, удаляйте или переименовывайте моды там.",
+         "Перечитать папку модов."},
+        // 9: Türkçe
+        {"Henüz mod yok",
+         "Her modu mods klasöründe kendi klasörüne koyun. Bir mod, bir romfs klasörü içerir (romfs/ veya Switch modları gibi contents/<title id>/romfs/).",
+         "Dosyaları oyun dosyalarının üzerine yazılır. Modlar ad sırasıyla yüklenir; bir dosyaya sahip ilk mod geçerli olur. Sonraki başlatmada uygulanır.",
+         "Modları buradan ekleyin, kaldırın veya yeniden adlandırın.",
+         "Mod klasörünü yeniden oku."},
+        // 10: Nederlands
+        {"Nog geen mods",
+         "Plaats elke mod in een eigen map in de map mods. Een mod bevat een romfs-map (romfs/, of contents/<title id>/romfs/ zoals bij Switch-mods).",
+         "De bestanden overschrijven die van het spel. Mods worden op naamvolgorde geladen; de eerste met een bestand wint. Wordt toegepast bij de volgende start.",
+         "Voeg daar mods toe, verwijder ze of hernoem ze.",
+         "Lees de mods-map opnieuw."},
+        // 11: 简体中文
+        {"暂无模组",
+         "将每个模组放入 mods 文件夹下的独立文件夹中。模组包含 romfs 文件夹（romfs/，或 Switch 模组常见的 contents/<title id>/romfs/）。",
+         "其文件会覆盖游戏原文件。模组按名称顺序加载；最先包含该文件的模组生效。下次启动游戏时应用。",
+         "在此添加、删除或重命名模组。",
+         "重新读取模组文件夹。"},
+        // 12: 繁體中文
+        {"尚無模組",
+         "將每個模組放入 mods 資料夾下的獨立資料夾中。模組包含 romfs 資料夾（romfs/，或 Switch 模組常見的 contents/<title id>/romfs/）。",
+         "其檔案會覆寫遊戲原檔案。模組依名稱順序載入；最先包含該檔案的模組生效。下次啟動遊戲時套用。",
+         "在此新增、移除或重新命名模組。",
+         "重新讀取模組資料夾。"},
+    };
+    const int lang = std::clamp(overlay::menu_language(), 0, 12);
+    const ModsPageText& mt = kModsPageText[lang];
     rows::begin("##mods", ImGui::GetContentRegionAvail().y);
     rows::section(lt(LtMods));
     if (g->mods.empty())
-        rows::action("No mods yet", "", "Put each mod in a folder of its own in the mods folder. A mod holds a romfs "
-                                        "folder (romfs/, or contents/<title id>/romfs/ as Switch mods come).",
-                     true);
+        rows::action(mt.no_mods, "", mt.no_mods_desc, true);
     for (Mod& m : g->mods) {
         bool on = m.on;
-        if (rows::toggle(m.name.c_str(), &on, true,
-                         "Its files go over the game's. Mods load in name order; the first with a file wins. "
-                         "Applies the next time the game starts.") &&
+        if (rows::toggle(m.name.c_str(), &on, true, mt.mod_desc) &&
             set_mod(m, on))
             m.on = on;
     }
     rows::section(lt(LtFolder));
-    if (rows::action(lt(LtOpenModsFolder), "", "Add, remove or rename mods there.", true))
+    if (rows::action(lt(LtOpenModsFolder), "", mt.open_mods_desc, true))
         plat::open_folder(plat::data_root() + "/mods");
-    if (rows::action(lt(LtRefresh), "", "Read the mods folder again.", true)) g->mods = list_mods();
+    if (rows::action(lt(LtRefresh), "", mt.refresh_desc, true)) g->mods = list_mods();
     rows::end();
 }
 
 void page_quit() {
+    static constexpr const char* kQuitDesc[13] = {
+        "Close the launcher.",
+        "Chiudi il launcher.",
+        "Launcher schließen.",
+        "Fermer le lanceur.",
+        "Cerrar el lanzador.",
+        "런처를 닫습니다.",
+        "ランチャーを閉じます。",
+        "إغلاق المشغّل.",
+        "Закрыть лаунчер.",
+        "Başlatıcıyı kapat.",
+        "Sluit de launcher.",
+        "关闭启动器。",
+        "關閉啟動器。",
+    };
+    const int lang = std::clamp(overlay::menu_language(), 0, 12);
     rows::begin("##quit", ImGui::GetContentRegionAvail().y);
     rows::section(lt(LtQuit));
-    if (rows::action(lt(LtQuitSuperWonders), "", "Close the launcher.", true)) g->quit = true;
+    if (rows::action(lt(LtQuitSuperWonders), "", kQuitDesc[lang], true)) g->quit = true;
     rows::end();
 }
 

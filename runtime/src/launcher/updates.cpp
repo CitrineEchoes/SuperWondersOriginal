@@ -63,6 +63,7 @@
 #include "launcher/update_appimage.h"
 #endif
 #include "overlay/option_rows.h"
+#include "overlay/overlay.h"
 #include "overlay/overlay_ui.h"
 #include "platform.h"
 
@@ -652,6 +653,163 @@ bool updates_busy() {
 }
 
 void page_updates(float k) {
+    struct UpdatesPageText {
+        const char* sec_super3d;
+        const char* sec_wonders;
+        const char* this_version;
+        const char* this_ver_desc_3d;
+        const char* this_ver_desc_w;
+        const char* updates;
+        const char* not_set_up;
+        const char* off_desc;
+        const char* managed_fmt_3d;
+        const char* managed_fmt_w;
+        const char* checking;
+        const char* checking_desc;
+        const char* version_prefix;
+        const char* update_now;
+        const char* whats_new;
+        const char* whats_new_desc;
+        const char* restarting;
+        const char* check_updates;
+        const char* last_check;
+        const char* avail_desc_1;
+        const char* avail_desc_2;
+    };
+    static constexpr UpdatesPageText kUpdatesText[13] = {
+        // 0: English
+        {"Super3D Update", "SuperWonders Update", "This version",
+         "The version of Super3D you have.", "The version of SuperWonders you have.",
+         "Updates", "Not set up",
+         "This build has no release repository set (update.ini next to the program), so it doesn't check for updates.",
+         " installed this copy of Super3D and keeps it up to date, so Super3D Update stays out of its way: two updaters on one folder would fight over its files.",
+         " installed this copy of SuperWonders and keeps it up to date, so SuperWonders Update stays out of its way: two updaters on one folder would fight over its files.",
+         "Checking...", "Asking GitHub for the newest release.", "Version ", "Update now",
+         "What's new", "The release's notes, in your browser.", "Restarting...", "Check for updates", "Last check: ",
+         "Downloads ", ", checks it, installs it over this copy and restarts. Your saves, settings, mods and the game set up from your files stay as they are; the game code is built again only if the new version needs it."},
+        // 1: Italiano
+        {"Aggiornamento Super3D", "Aggiornamento SuperWonders", "Versione attuale",
+         "La versione di Super3D in uso.", "La versione di SuperWonders in uso.",
+         "Aggiornamenti", "Non configurati",
+         "Questa build non ha un repository di rilascio configurato (update.ini accanto al programma), quindi non controlla gli aggiornamenti.",
+         " ha installato questa copia di Super3D e la mantiene aggiornata, quindi Aggiornamento Super3D non interferisce: due updater sulla stessa cartella andrebbero in conflitto.",
+         " ha installato questa copia di SuperWonders e la mantiene aggiornata, quindi Aggiornamento SuperWonders non interferisce: due updater sulla stessa cartella andrebbero in conflitto.",
+         "Controllo in corso...", "Richiesta a GitHub dell'ultima versione.", "Versione ", "Aggiorna ora",
+         "Novità", "Le note di rilascio, nel browser.", "Riavvio in corso...", "Controlla aggiornamenti", "Ultimo controllo: ",
+         "Scarica ", ", lo verifica, lo installa sopra questa copia e riavvia. Salvataggi, impostazioni, mod e file di gioco restano intatti; il codice di gioco viene ricompilato solo se la nuova versione lo richiede."},
+        // 2: Deutsch
+        {"Super3D-Update", "SuperWonders-Update", "Diese Version",
+         "Die installierte Version von Super3D.", "Die installierte Version von SuperWonders.",
+         "Updates", "Nicht eingerichtet",
+         "Für diesen Build ist kein Release-Repository festgelegt (update.ini neben dem Programm), daher wird nicht nach Updates gesucht.",
+         " hat diese Kopie von Super3D installiert und hält sie aktuell, daher hält sich Super3D-Update heraus: Zwei Updater im selben Ordner würden sich gegenseitig stören.",
+         " hat diese Kopie von SuperWonders installiert und hält sie aktuell, daher hält sich SuperWonders-Update heraus: Zwei Updater im selben Ordner würden sich gegenseitig stören.",
+         "Suche läuft...", "GitHub wird nach dem neuesten Release gefragt.", "Version ", "Jetzt aktualisieren",
+         "Was ist neu", "Die Versionshinweise im Browser.", "Neustart...", "Nach Updates suchen", "Letzte Prüfung: ",
+         "Lädt ", " herunter, prüft es, installiert es über diese Kopie und startet neu. Spielstände, Einstellungen, Mods und Spieldateien bleiben erhalten; der Spielcode wird nur bei Bedarf neu erstellt."},
+        // 3: Français
+        {"Mise à jour Super3D", "Mise à jour SuperWonders", "Version actuelle",
+         "La version de Super3D que vous utilisez.", "La version de SuperWonders que vous utilisez.",
+         "Mises à jour", "Non configuré",
+         "Cette version n'a aucun dépôt de publication configuré (update.ini à côté du programme), elle ne recherche donc pas de mises à jour.",
+         " a installé cette copie de Super3D et la maintient à jour, donc Mise à jour Super3D n'intervient pas : deux programmes de mise à jour sur un même dossier entreraient en conflit.",
+         " a installé cette copie de SuperWonders et la maintient à jour, donc Mise à jour SuperWonders n'intervient pas : deux programmes de mise à jour sur un même dossier entreraient en conflit.",
+         "Vérification...", "Demande de la dernière version à GitHub.", "Version ", "Mettre à jour",
+         "Nouveautés", "Les notes de version, dans votre navigateur.", "Redémarrage...", "Rechercher des mises à jour", "Dernière vérification : ",
+         "Télécharge ", ", le vérifie, l'installe par-dessus cette copie et redémarre. Vos sauvegardes, paramètres, mods et fichiers du jeu restent intacts ; le code du jeu n'est recompilé que si la nouvelle version l'exige."},
+        // 4: Español
+        {"Actualización de Super3D", "Actualización de SuperWonders", "Esta versión",
+         "La versión de Super3D que tienes.", "La versión de SuperWonders que tienes.",
+         "Actualizaciones", "Sin configurar",
+         "Esta compilación no tiene ningún repositorio de versiones configurado (update.ini junto al programa), por lo que no busca actualizaciones.",
+         " instaló esta copia de Super3D y la mantiene actualizada, así que Actualización de Super3D no interfiere: dos actualizadores en la misma carpeta entrarían en conflicto.",
+         " instaló esta copia de SuperWonders y la mantiene actualizada, así que Actualización de SuperWonders no interfiere: dos actualizadores en la misma carpeta entrarían en conflicto.",
+         "Comprobando...", "Consultando a GitHub la versión más reciente.", "Versión ", "Actualizar ahora",
+         "Novedades", "Las notas de la versión, en tu navegador.", "Reiniciando...", "Buscar actualizaciones", "Última comprobación: ",
+         "Descarga ", ", lo comprueba, lo instala sobre esta copia y reinicia. Tus partidas, ajustes, mods y archivos del juego se conservan; el código solo se recompila si la nueva versión lo necesita."},
+        // 5: 한국어
+        {"Super3D 업데이트", "SuperWonders 업데이트", "현재 버전",
+         "현재 사용 중인 Super3D 버전입니다.", "현재 사용 중인 SuperWonders 버전입니다.",
+         "업데이트", "설정되지 않음",
+         "이 빌드에는 릴리스 저장소가 설정되어 있지 않아(프로그램 옆의 update.ini) 업데이트를 확인하지 않습니다.",
+         "가 이 Super3D 사본을 설치하고 최신 상태로 유지하므로 Super3D 업데이트는 개입하지 않습니다. 한 폴더에 두 업데이터가 있으면 충돌합니다.",
+         "가 이 SuperWonders 사본을 설치하고 최신 상태로 유지하므로 SuperWonders 업데이트는 개입하지 않습니다. 한 폴더에 두 업데이터가 있으면 충돌합니다.",
+         "확인 중...", "GitHub에 최신 릴리스를 요청하고 있습니다.", "버전 ", "지금 업데이트",
+         "새로운 기능", "브라우저에서 릴리스 노트를 봅니다.", "다시 시작하는 중...", "업데이트 확인", "마지막 확인: ",
+         "다운로드: ", " — 확인 후 이 사본에 덮어써 설치하고 다시 시작합니다. 저장 데이터, 설정, 모드 및 게임 파일은 유지되며, 새 버전에 필요한 경우에만 게임 코드를 다시 빌드합니다."},
+        // 6: 日本語
+        {"Super3D アップデート", "SuperWonders アップデート", "現在のバージョン",
+         "お使いの Super3D のバージョンです。", "お使いの SuperWonders のバージョンです。",
+         "アップデート", "未設定",
+         "このビルドにはリリースリポジトリが設定されていないため（プログラム横の update.ini）、更新を確認しません。",
+         " がこの Super3D をインストールして最新に保っているため、Super3D アップデートは介入しません（同じフォルダーで2つのアップデータが競合するため）。",
+         " がこの SuperWonders をインストールして最新に保っているため、SuperWonders アップデートは介入しません（同じフォルダーで2つのアップデータが競合するため）。",
+         "確認中...", "GitHub に最新リリースを問い合わせています。", "バージョン ", "今すぐ更新",
+         "更新内容", "ブラウザーでリリースノートを開きます。", "再起動中...", "アップデートを確認", "前回の確認: ",
+         "ダウンロード: ", " — 検証後、このコピーに上書きインストールして再起動します。セーブデータ、設定、MOD、ゲームファイルは維持され、必要な場合のみゲームコードを再ビルドします。"},
+        // 7: العربية
+        {"تحديث Super3D", "تحديث SuperWonders", "هذا الإصدار",
+         "إصدار Super3D المثبت لديك.", "إصدار SuperWonders المثبت لديك.",
+         "التحديثات", "غير مُعدّ",
+         "لم يتم تعيين مستودع إصدارات لهذه النسخة (update.ini بجانب البرنامج)، لذا لا تتحقق من التحديثات.",
+         " قام بتثبيت هذه النسخة من Super3D ويحافظ على تحديثها، لذا يتنحى تحديث Super3D جانباً لتجنب تعارض محدّثين على نفس المجلد.",
+         " قام بتثبيت هذه النسخة من SuperWonders ويحافظ على تحديثها، لذا يتنحى تحديث SuperWonders جانباً لتجنب تعارض محدّثين على نفس المجلد.",
+         "جارٍ التحقق...", "جارٍ سؤال GitHub عن أحدث إصدار.", "الإصدار ", "تحديث الآن",
+         "ما الجديد", "ملاحظات الإصدار في متصفحك.", "جارٍ إعادة التشغيل...", "التحقق من التحديثات", "آخر تحقق: ",
+         "يقوم بتنزيل ", "، ثم يتحقق منه ويثبته فوق هذه النسخة ويعيد التشغيل. تبقى ملفات الحفظ والإعدادات والتعديلات وملفات اللعبة كما هي؛ ولا يُعاد بناء كود اللعبة إلا إذا تطلب الإصدار الجديد ذلك."},
+        // 8: Русский
+        {"Обновление Super3D", "Обновление SuperWonders", "Текущая версия",
+         "Используемая версия Super3D.", "Используемая версия SuperWonders.",
+         "Обновления", "Не настроено",
+         "Для этой сборки не задан репозиторий релизов (update.ini рядом с программой), поэтому проверка обновлений отключена.",
+         " установил эту копию Super3D и поддерживает её в актуальном состоянии, поэтому Обновление Super3D не вмешивается, чтобы два загрузчика не конфликтовали.",
+         " установил эту копию SuperWonders и поддерживает её в актуальном состоянии, поэтому Обновление SuperWonders не вмешивается, чтобы два загрузчика не конфликтовали.",
+         "Проверка...", "Запрос последнего релиза на GitHub.", "Версия ", "Обновить сейчас",
+         "Что нового", "Примечания к релизу в браузере.", "Перезапуск...", "Проверить обновления", "Последняя проверка: ",
+         "Загружает ", ", проверяет, устанавливает поверх этой копии и перезапускает. Сохранения, настройки, моды и файлы игры останутся на месте; пересборка кода игры выполняется только при необходимости."},
+        // 9: Türkçe
+        {"Super3D Güncellemesi", "SuperWonders Güncellemesi", "Bu sürüm",
+         "Sahip olduğunuz Super3D sürümü.", "Sahip olduğunuz SuperWonders sürümü.",
+         "Güncellemeler", "Kurulmadı",
+         "Bu derleme için bir sürüm deposu ayarlanmamış (programın yanındaki update.ini), bu yüzden güncellemeleri denetlemiyor.",
+         " bu Super3D kopyasını yükledi ve güncel tutuyor, bu nedenle Super3D Güncellemesi araya girmez: aynı klasörde iki güncelleyici çakışır.",
+         " bu SuperWonders kopyasını yükledi ve güncel tutuyor, bu nedenle SuperWonders Güncellemesi araya girmez: aynı klasörde iki güncelleyici çakışır.",
+         "Denetleniyor...", "GitHub'dan en yeni sürüm soruluyor.", "Sürüm ", "Şimdi güncelle",
+         "Yenilikler", "Sürüm notları tarayıcınızda açılır.", "Yeniden başlatılıyor...", "Güncellemeleri denetle", "Son denetim: ",
+         "İndirilir: ", ", doğrulanır, bu kopyanın üzerine kurulur ve yeniden başlatılır. Kayıtlarınız, ayarlarınız, modlarınız ve oyun dosyalarınız korunur; oyun kodu yalnızca yeni sürüm gerektirirse yeniden derlenir."},
+        // 10: Nederlands
+        {"Super3D-update", "SuperWonders-update", "Deze versie",
+         "De versie van Super3D die je hebt.", "De versie van SuperWonders die je hebt.",
+         "Updates", "Niet ingesteld",
+         "Deze build heeft geen release-repository ingesteld (update.ini naast het programma) en controleert dus niet op updates.",
+         " heeft deze kopie van Super3D geïnstalleerd en houdt hem up-to-date, dus Super3D-update bemoeit zich er niet mee: twee updaters in één map zouden conflicteren.",
+         " heeft deze kopie van SuperWonders geïnstalleerd en houdt hem up-to-date, dus SuperWonders-update bemoeit zich er niet mee: twee updaters in één map zouden conflicteren.",
+         "Controleren...", "GitHub vragen om de nieuwste release.", "Versie ", "Nu bijwerken",
+         "Wat is er nieuw", "De release-opmerkingen in je browser.", "Opnieuw opstarten...", "Controleren op updates", "Laatste controle: ",
+         "Downloadt ", ", controleert het, installeert het over deze kopie en start opnieuw op. Je opgeslagen spellen, instellingen, mods en spelbestanden blijven behouden; de spelcode wordt alleen opnieuw gebouwd als de nieuwe versie dat vereist."},
+        // 11: 简体中文
+        {"Super3D 更新", "SuperWonders 更新", "当前版本",
+         "你正在使用的 Super3D 版本。", "你正在使用的 SuperWonders 版本。",
+         "更新", "未配置",
+         "此构建未设置发布仓库（程序旁的 update.ini），因此不会检查更新。",
+         " 已安装此 Super3D 副本并负责保持更新，因此 Super3D 更新不会介入：同一文件夹中的两个更新器会发生冲突。",
+         " 已安装此 SuperWonders 副本并负责保持更新，因此 SuperWonders 更新不会介入：同一文件夹中的两个更新器会发生冲突。",
+         "正在检查...", "正在向 GitHub 查询最新版本。", "版本 ", "立即更新",
+         "更新日志", "在浏览器中查看发布说明。", "正在重启...", "检查更新", "上次检查：",
+         "将下载 ", "，校验后覆盖安装到此副本并重启。你的存档、设置、模组和游戏文件都会保留；仅当新版本需要时才会重新编译游戏代码。"},
+        // 12: 繁體中文
+        {"Super3D 更新", "SuperWonders 更新", "目前版本",
+         "你正在使用的 Super3D 版本。", "你正在使用的 SuperWonders 版本。",
+         "更新", "未設定",
+         "此建置未設定發布儲存庫（程式旁的 update.ini），因此不會檢查更新。",
+         " 已安裝此 Super3D 複本並負責維持更新，因此 Super3D 更新不會介入：同一資料夾中的兩個更新器會發生衝突。",
+         " 已安裝此 SuperWonders 複本並負責維持更新，因此 SuperWonders 更新不會介入：同一資料夾中的兩個更新器會發生衝突。",
+         "正在檢查...", "正在向 GitHub 查詢最新版本。", "版本 ", "立即更新",
+         "更新日誌", "在瀏覽器中檢視發布說明。", "正在重新啟動...", "檢查更新", "上次檢查：",
+         "將下載 ", "，驗證後覆寫安裝至此複本並重新啟動。你的存檔、設定、模組與遊戲檔案都會保留；僅當新版本需要時才會重新編譯遊戲程式碼。"},
+    };
+    const int lang = std::clamp(overlay::menu_language(), 0, 12);
+    const UpdatesPageText& ut = kUpdatesText[lang];
     St st;
     std::string msg, managed;
     UcRelease rel;
@@ -660,34 +818,28 @@ void page_updates(float k) {
         st = g.st, msg = g.message, managed = g.managed, rel = g.rel;
     }
     rows::begin("##updates", ImGui::GetContentRegionAvail().y);
-    rows::section("SuperWonders Update");
-    rows::action("This version", current_version().c_str(), "The version of SuperWonders you have.", true);
+    rows::section(ut.sec_wonders);
+    rows::action(ut.this_version, current_version().c_str(), ut.this_ver_desc_w, true);
     switch (st) {
         case St::Off:
             rows::disable_next();
-            rows::action("Updates", "Not set up", "This build has no release repository set (update.ini next to the "
-                                                  "program), so it doesn't check for updates.",
-                         true);
+            rows::action(ut.updates, ut.not_set_up, ut.off_desc, true);
             break;
         case St::Managed: {
-            const std::string d = managed + " installed this copy of SuperWonders and keeps it up to date, so "
-                                            "SuperWonders Update stays out of its way: two updaters on one folder "
-                                            "would fight over its files.";
+            const std::string d = managed + ut.managed_fmt_w;
             rows::disable_next();
-            rows::action("Updates", managed.c_str(), d.c_str(), true);
+            rows::action(ut.updates, managed.c_str(), d.c_str(), true);
             break;
         }
         case St::Checking:
             rows::disable_next();
-            rows::action("Checking...", "", "Asking GitHub for the newest release.", true);
+            rows::action(ut.checking, "", ut.checking_desc, true);
             break;
         case St::Available: {
-            const std::string v = std::string("Version ") + rel.version, size = std::to_string(rel.zip_size >> 20) + " MB";
-            const std::string d = "Downloads " + std::string(rel.zip_name) + " (" + size + "), checks it, installs it "
-                                  "over this copy and restarts. Your saves, settings, mods and the game set up from your "
-                                  "files stay as they are; the game code is built again only if the new version needs it.";
-            if (rows::action("Update now", v.c_str(), d.c_str(), true, true)) start(true);
-            if (rel.page_url[0] && rows::action("What's new", "", "The release's notes, in your browser.", true))
+            const std::string v = std::string(ut.version_prefix) + rel.version, size = std::to_string(rel.zip_size >> 20) + " MB";
+            const std::string d = ut.avail_desc_1 + std::string(rel.zip_name) + " (" + size + ")" + ut.avail_desc_2;
+            if (rows::action(ut.update_now, v.c_str(), d.c_str(), true, true)) start(true);
+            if (rel.page_url[0] && rows::action(ut.whats_new, "", ut.whats_new_desc, true))
                 plat::open_folder(rel.page_url);
             break;
         }
@@ -696,14 +848,14 @@ void page_updates(float k) {
             rows::end();
             ImDrawList* dl = ImGui::GetWindowDrawList();
             const ImVec2 p = ImGui::GetCursorScreenPos(), avail = ImGui::GetContentRegionAvail();
-            ImGui::TextUnformatted(st == St::Restarting ? "Restarting..." : g.step.c_str());
+            ImGui::TextUnformatted(st == St::Restarting ? ut.restarting : g.step.c_str());
             const ImVec2 a(p.x, p.y + 50 * k), b(p.x + avail.x * 0.54f, p.y + 74 * k);
             ui::progress_bar(dl, a, b, g.progress);
             return;
         }
         default:
-            if (rows::action("Check for updates", "", (msg.empty() ? std::string("Ask GitHub for the newest release.")
-                                                                   : "Last check: " + msg + ".").c_str(),
+            if (rows::action(ut.check_updates, "",
+                             (msg.empty() ? std::string(ut.checking_desc) : std::string(ut.last_check) + msg + ".").c_str(),
                              true))
                 start(false);
             break;
