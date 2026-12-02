@@ -79,6 +79,9 @@ struct Settings {
     std::array<int, kHotkeyCount> hotkey_bindings{};  // 0: Menu, 1: Screenshot, 2: Fullscreen, 3: Fast-forward
     int title_quit_button = CtlMinus;                 // pad button (0..15, Control enum) held on title screen to quit
     bool cheat_99_lives = false;                      // lock player lives at 99 (max) and prevent losing lives
+    bool cheat_999_flower_coins = false;              // lock flower coins at 999 and prevent spending/losing them
+    bool cheat_invincible = false;                    // immune to enemy and hazard damage
+    bool cheat_moon_jump = false;                     // hold Jump in midair to rise infinitely
 };
 
 // The physical button a preset gives an action.

@@ -52,6 +52,9 @@ struct PcMenuState {
     bool keyboard_separate = false;
     bool mouse_gyro = false;
     bool cheat_99_lives = false;
+    bool cheat_999_flower_coins = false;
+    bool cheat_invincible = false;
+    bool cheat_moon_jump = false;
     int controller_preset = 0;  // Xbox / DualSense, Nintendo
     int button_icons = 0;       // 0 Auto, 1 Nintendo, 2 Xbox, 3 PlayStation
     bool muted = false;

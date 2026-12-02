@@ -112,6 +112,9 @@ bool load_settings(const std::string& path, Settings& s) {
             s.title_quit_button = std::clamp(v, 0, int(kControlCount) - 1);
         else if (std::sscanf(l, "cheat_99_lives=%d", &v) == 1) s.cheat_99_lives = v != 0;
         else if (std::sscanf(l, "cheat_999_lives=%d", &v) == 1) s.cheat_99_lives = v != 0;
+        else if (std::sscanf(l, "cheat_999_flower_coins=%d", &v) == 1) s.cheat_999_flower_coins = v != 0;
+        else if (std::sscanf(l, "cheat_invincible=%d", &v) == 1) s.cheat_invincible = v != 0;
+        else if (std::sscanf(l, "cheat_moon_jump=%d", &v) == 1) s.cheat_moon_jump = v != 0;
         else {
             int index = -1, binding = -1, slot = -1;
             unsigned mask = 0;
@@ -161,6 +164,9 @@ void save_settings(const std::string& path, const Settings& s) {
       << "\nkeyboard_separate=" << s.keyboard_separate
       << "\nmouse_gyro=" << s.mouse_gyro
       << "\ncheat_99_lives=" << s.cheat_99_lives
+      << "\ncheat_999_flower_coins=" << s.cheat_999_flower_coins
+      << "\ncheat_invincible=" << s.cheat_invincible
+      << "\ncheat_moon_jump=" << s.cheat_moon_jump
       << "\ncontroller_preset=" << s.controller_preset << "\nbutton_icons=" << s.button_icons
       << "\nmetrics_enabled=" << s.metrics_enabled
       << "\nmetric_fps=" << s.metric_fps << "\nmetric_one_percent_low=" << s.metric_one_percent_low

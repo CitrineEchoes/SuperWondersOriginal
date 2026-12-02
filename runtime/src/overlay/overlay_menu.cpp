@@ -2012,8 +2012,12 @@ void network_tab(MenuContext& c) {
     rows::section(nl.section);
     if (rows::toggle(nl.online_toggle, &nx_on, false, nl.online_desc)) {
         nextendo::set_enabled(nx_on);
-        if (nx_on && c.settings.cheat_99_lives) {
+        if (nx_on && (c.settings.cheat_99_lives || c.settings.cheat_999_flower_coins || c.settings.cheat_invincible ||
+                      c.settings.cheat_moon_jump)) {
             c.settings.cheat_99_lives = false;
+            c.settings.cheat_999_flower_coins = false;
+            c.settings.cheat_invincible = false;
+            c.settings.cheat_moon_jump = false;
             settings_changed(true);
         }
         if (nx_on && c.settings.speedrun_timer) {
@@ -2403,6 +2407,12 @@ void cheats_tab(MenuContext& c) {
         const char* online_note;
         const char* lives_99_label;
         const char* lives_99_desc;
+        const char* coins_999_label;
+        const char* coins_999_desc;
+        const char* invincible_label;
+        const char* invincible_desc;
+        const char* moon_jump_label;
+        const char* moon_jump_desc;
     };
     static constexpr CheatsLabels kCheatsLabels[13] = {
         // 0: English
@@ -2410,79 +2420,157 @@ void cheats_tab(MenuContext& c) {
          "Cheats",
          "Nextendo Online is active. Disable Nextendo Online in the Network tab to enable cheats.",
          "99 lives",
-         "Locks player lives at 99 and prevents losing lives."},
+         "Locks player lives at 99 and prevents losing lives.",
+         "999 Flower Coins",
+         "Locks flower coins at 999 and prevents spending or losing them.",
+         "Invincibility",
+         "Makes the player immune to enemy and hazard damage.",
+         "Moon Jump",
+         "Hold Jump in midair to rise infinitely."},
         // 1: Italiano
         {"Trucchi",
          "Trucchi",
          "Nextendo Online è attivo. Disattiva Nextendo Online nella scheda Rete per abilitare i trucchi.",
          "99 vite",
-         "Imposta le vite a 99 ed evita di perderle quando muori."},
+         "Imposta le vite a 99 ed evita di perderle quando muori.",
+         "999 monete fiore",
+         "Blocca le monete fiore a 999 ed evita di spenderle o perderle.",
+         "Invincibilità",
+         "Rende il giocatore immune ai danni di nemici e ostacoli.",
+         "Salto infinito",
+         "Tieni premuto Salto a mezz'aria per salire all'infinito."},
         // 2: Deutsch
         {"Cheats",
          "Cheats",
          "Nextendo Online ist aktiv. Deaktiviere Nextendo Online im Tab Netzwerk, um Cheats zu aktivieren.",
          "99 Leben",
-         "Legt die Leben auf 99 fest und verhindert den Verlust von Leben."},
+         "Legt die Leben auf 99 fest und verhindert den Verlust von Leben.",
+         "999 Blumenmünzen",
+         "Legt Blumenmünzen auf 999 fest und verhindert das Ausgeben oder Verlieren.",
+         "Unverwundbarkeit",
+         "Macht den Spieler immun gegen Schaden durch Gegner und Gefahren.",
+         "Mond-Sprung",
+         "Halte Sprung in der Luft gedrückt, um endlos aufzusteigen."},
         // 3: Français
         {"Codes",
          "Codes",
          "Nextendo Online est actif. Désactivez Nextendo Online dans l'onglet Réseau pour activer les codes.",
          "99 vies",
-         "Verrouille les vies du joueur à 99 et empêche d'en perdre."},
+         "Verrouille les vies du joueur à 99 et empêche d'en perdre.",
+         "999 pièces fleur",
+         "Verrouille les pièces fleur à 999 et empêche d'en dépenser ou d'en perdre.",
+         "Invincibilité",
+         "Rend le joueur immunisé contre les dégâts des ennemis et des pièges.",
+         "Saut infini",
+         "Maintenez Saut en plein air pour monter à l'infini."},
         // 4: Español
         {"Trucos",
          "Trucos",
          "Nextendo Online está activo. Desactiva Nextendo Online en la pestaña Red para activar los trucos.",
          "99 vidas",
-         "Fija las vidas del jugador en 99 y evita perder vidas."},
+         "Fija las vidas del jugador en 99 y evita perder vidas.",
+         "999 monedas flor",
+         "Fija las monedas flor en 999 y evita gastarlas o perderlas.",
+         "Invencibilidad",
+         "Hace al jugador inmune al daño de enemigos y peligros.",
+         "Salto lunar",
+         "Mantén pulsado Saltar en el aire para subir infinitamente."},
         // 5: 한국어
         {"치트",
          "치트",
          "Nextendo Online이 활성화되어 있습니다. 치트를 사용하려면 네트워크 탭에서 Nextendo Online을 비활성화하세요.",
          "목숨 99개",
-         "플레이어 목숨을 99개로 고정하고 줄어들지 않게 합니다."},
+         "플레이어 목숨을 99개로 고정하고 줄어들지 않게 합니다.",
+         "플라워 코인 999개",
+         "플라워 코인을 999개로 고정하고 쓰거나 잃지 않게 합니다.",
+         "무적",
+         "플레이어가 적과 함정의 피해를 받지 않게 합니다.",
+         "문 점프",
+         "공중에서 점프를 누르고 있으면 끝없이 위로 올라갑니다."},
         // 6: 日本語
         {"チート",
          "チート",
          "Nextendo Online が有効です。チートを有効にするにはネットワークタブで Nextendo Online を無効にしてください。",
          "残機99",
-         "プレイヤーの残機を99に固定し、減らないようにします。"},
+         "プレイヤーの残機を99に固定し、減らないようにします。",
+         "フラワーコイン999枚",
+         "フラワーコインを999枚に固定し、使ったり減ったりしないようにします。",
+         "無敵",
+         "敵やトラップからのダメージを受けなくなります。",
+         "ムーンジャンプ",
+         "空中でジャンプを押し続けると無限に上昇します。"},
         // 7: العربية
         {"رموز الغش",
          "رموز الغش",
          "Nextendo Online نشط. عطّل Nextendo Online في تبويب الشبكة لتفعيل رموز الغش.",
          "99 حياة",
-         "يثبّت عدد أرواح اللاعب عند 99 ويمنع فقدانها."},
+         "يثبّت عدد أرواح اللاعب عند 99 ويمنع فقدانها.",
+         "999 عملة زهرة",
+         "يثبّت عملات الزهور عند 999 ويمنع إنفاقها أو فقدانها.",
+         "مناعة كاملة",
+         "يجعل اللاعب محصناً ضد ضرر الأعداء والمخاطر.",
+         "قفز لا نهائي",
+         "اضغط باستمرار على زر القفز في الهواء للصعود بلا حدود."},
         // 8: Русский
         {"Читы",
          "Читы",
          "Nextendo Online активен. Отключите Nextendo Online на вкладке Сеть, чтобы включить читы.",
          "99 жизней",
-         "Фиксирует количество жизней на 99 и не даёт их терять."},
+         "Фиксирует количество жизней на 99 и не даёт их терять.",
+         "999 цветочных монет",
+         "Фиксирует цветочные монеты на 999 и не даёт их тратить или терять.",
+         "Неуязвимость",
+         "Делает игрока неуязвимым к урону от врагов и ловушек.",
+         "Лунный прыжок",
+         "Удерживайте Прыжок в воздухе, чтобы бесконечно подниматься вверх."},
         // 9: Türkçe
         {"Hileler",
          "Hileler",
          "Nextendo Online etkin. Hileleri etkinleştirmek için Ağ sekmesinde Nextendo Online'ı devre dışı bırakın.",
          "99 can",
-         "Oyuncu canını 99'a sabitler ve can kaybetmeyi önler."},
+         "Oyuncu canını 99'a sabitler ve can kaybetmeyi önler.",
+         "999 Çiçek Parası",
+         "Çiçek paralarını 999'a sabitler ve harcanmasını veya kaybedilmesini önler.",
+         "Yenilmezlik",
+         "Oyuncuyu düşman ve tehlike hasarına karşı bağışık yapar.",
+         "Ay Zıplaması",
+         "Havada Zıpla tuşuna basılı tutarak sonsuza kadar yükselin."},
         // 10: Nederlands
         {"Cheats",
          "Cheats",
          "Nextendo Online is actief. Schakel Nextendo Online uit op het tabblad Netwerk om cheats in te schakelen.",
          "99 levens",
-         "Zet de levens op 99 en voorkomt dat je levens verliest."},
+         "Zet de levens op 99 en voorkomt dat je levens verliest.",
+         "999 Bloemmunten",
+         "Zet bloemmunten op 999 en voorkomt dat je ze uitgeeft of verliest.",
+         "Onoverwinnelijkheid",
+         "Maakt de speler immuun voor schade van vijanden en gevaren.",
+         "Maansprong",
+         "Houd Springen in de lucht ingedrukt om eindeloos te stijgen."},
         // 11: 简体中文
         {"作弊",
          "作弊",
          "Nextendo Online 已启用。请在“网络”选项卡中禁用 Nextendo Online 以启用作弊。",
          "99 条生命",
-         "将玩家生命锁定为 99 且不会减少。"},
+         "将玩家生命锁定为 99 且不会减少。",
+         "999 朵花币",
+         "将花币锁定为 999 且不会消耗或减少。",
+         "无敌",
+         "使玩家免疫敌人和机关的伤害。",
+         "无限连跳",
+         "在空中按住跳跃键即可无限上升。"},
         // 12: 繁體中文
         {"作弊",
          "作弊",
          "Nextendo Online 已啟用。請在「網路」分頁中停用 Nextendo Online 以啟用作弊。",
          "99 條生命",
-         "將玩家生命鎖定為 99 且不會減少。"},
+         "將玩家生命鎖定為 99 且不會減少。",
+         "999 朵花幣",
+         "將花幣鎖定為 999 且不會消耗或減少。",
+         "無敵",
+         "使玩家免疫敵人和機關的傷害。",
+         "無限連跳",
+         "在空中按住跳躍鍵即可無限上升。"},
     };
     Settings& s = c.settings;
     const int lang = std::clamp(s.language, 0, 12);
@@ -2495,6 +2583,24 @@ void cheats_tab(MenuContext& c) {
     bool lives_99 = online_on ? false : s.cheat_99_lives;
     if (rows::toggle(cl.lives_99_label, &lives_99, false, cl.lives_99_desc) && !online_on) {
         s.cheat_99_lives = lives_99;
+        settings_changed(true);
+    }
+    if (online_on) rows::disable_next();
+    bool coins_999 = online_on ? false : s.cheat_999_flower_coins;
+    if (rows::toggle(cl.coins_999_label, &coins_999, false, cl.coins_999_desc) && !online_on) {
+        s.cheat_999_flower_coins = coins_999;
+        settings_changed(true);
+    }
+    if (online_on) rows::disable_next();
+    bool invincible = online_on ? false : s.cheat_invincible;
+    if (rows::toggle(cl.invincible_label, &invincible, false, cl.invincible_desc) && !online_on) {
+        s.cheat_invincible = invincible;
+        settings_changed(true);
+    }
+    if (online_on) rows::disable_next();
+    bool moon_jump = online_on ? false : s.cheat_moon_jump;
+    if (rows::toggle(cl.moon_jump_label, &moon_jump, false, cl.moon_jump_desc) && !online_on) {
+        s.cheat_moon_jump = moon_jump;
         settings_changed(true);
     }
     rows::end();

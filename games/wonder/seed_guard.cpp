@@ -70,6 +70,11 @@ struct VersionLayout {
     uint64_t get_player_rest;
     uint64_t write_player_rest;
     uint64_t rest_scene_ptr;
+    uint64_t gamedata_mgr_ptr;
+    uint64_t gd_get_s32;
+    uint64_t gd_set_s32;
+    uint64_t player_req_damage_enter;
+    uint64_t get_char_ctrl;
 };
 
 void body_off(CPU& c);
@@ -85,7 +90,9 @@ void cluster_trail_update(CPU& c);
 void cluster_pose_update(CPU& c);
 void rail_pos_update(CPU& c);
 void apply_cheat_99_lives(CPU& c);
+void apply_cheat_999_flower_coins(CPU& c);
 void lock_rest_mgr_99();
+void player_req_damage_enter(CPU& c);
 
 Hook g_rail_pos_update = {"SetRailPosByGlobalCount::update_",
                           {0x39406008, 0x37080048, 0xd65f03c0, 0x14000003},
@@ -99,8 +106,27 @@ Hook g_write_player_rest_sig = {"WritePlayerRest",
                                 {0xa9bd7bfd, 0xf9000bf5, 0xa9024ff4, 0x910003fd},
                                 4,
                                 nullptr};
+Hook g_gd_get_s32_sig = {"GameDataMgr::getS32",
+                         {0xa9bd7bfd, 0xf9000bf5, 0xa9024ff4, 0x910003fd},
+                         4,
+                         nullptr};
+Hook g_gd_set_s32_sig = {"GameDataMgr::setS32",
+                         {0xa9bf7bfd, 0x910003fd},
+                         2,
+                         nullptr};
+Hook g_player_req_damage_enter = {"PlayerRequestDamageState::enter_",
+                                  {0xb9401808, 0x52b00009, 0x33007509, 0x39407c08},
+                                  4,
+                                  player_req_damage_enter};
+Hook g_get_char_ctrl_sig = {"get_char_ctrl",
+                            {0xf9410408, 0xb40001a8, 0xb9420009, 0x7100293f},
+                            4,
+                            nullptr};
 Fn g_get_player_rest_fn = nullptr;
 Fn g_write_player_rest_fn = nullptr;
+Fn g_gd_get_s32_fn = nullptr;
+Fn g_gd_set_s32_fn = nullptr;
+Fn g_get_char_ctrl_fn = nullptr;
 
 Hook g_off = {"rigid body off",
               {0xa9be7bfd, 0xf9000bf3, 0x910003fd, 0xf9400408, 0xf9400508, 0xf940fd09, 0xf9410528, 0xb4000348},
@@ -158,14 +184,15 @@ Hook g_cluster_pose_update = {"ClusterModelDrawComponent::updatePose",
                               cluster_pose_update};
 
 constexpr VersionLayout kVersions[] = {
-    {"1.0.0", 0x33326b8, 0x2b7238, 0x4d42f0, 0x16d877c, 0x16d87b4, 0x36427b0, 0x16553ac, 0x153d750, 0x6b7eb4, 0x152dfd4, 0x273868, 0x1868144, 0x1868770, 0x15d6860, 0x3630f00, 0x2f1b44, 0x2f1bb4, 0x3628398},
-    {"1.2.1", 0x34bbc88, 0x2dfb70, 0x4d4c28, 0x17fd50c, 0x17fd544, 0x37cf340, 0x177a76c, 0x16629bc, 0x6c55ac, 0x1653344, 0x2885a4, 0x198e0b8, 0x198e6e4, 0x16fb970, 0x37bda98, 0x3383f4, 0x338464, 0x37b4e00},
+    {"1.0.0", 0x33326b8, 0x2b7238, 0x4d42f0, 0x16d877c, 0x16d87b4, 0x36427b0, 0x16553ac, 0x153d750, 0x6b7eb4, 0x152dfd4, 0x273868, 0x1868144, 0x1868770, 0x15d6860, 0x3630f00, 0x2f1b44, 0x2f1bb4, 0x3628398, 0x363f0f0, 0x5e2528, 0x49f648, 0x1529330, 0x2a6a14},
+    {"1.2.1", 0x34bbc88, 0x2dfb70, 0x4d4c28, 0x17fd50c, 0x17fd544, 0x37cf340, 0x177a76c, 0x16629bc, 0x6c55ac, 0x1653344, 0x2885a4, 0x198e0b8, 0x198e6e4, 0x16fb970, 0x37bda98, 0x3383f4, 0x338464, 0x37b4e00, 0x37cbc70, 0x5e23c4, 0x4b3a9c, 0x164df20, 0x462bb4},
 };
 
 uint64_t g_rigid_body_vtable = 0;
 uint64_t g_step_info_ptr = 0;
 uint64_t g_course_frame_mgr = 0;
 uint64_t g_rest_scene_ptr = 0;
+uint64_t g_gamedata_mgr_ptr = 0;
 bool g_hold_mode = false;               // NX_SEED_GUARD=60
 std::atomic<bool> g_landed{false};      // the seed has touched down since its appearance began
 std::atomic<uint64_t> g_kept{0};        // checks answered "touching" by the guard, this appearance
@@ -295,6 +322,7 @@ void anm_delta_vel_y(CPU& c) {
 
 void cam_scroll_update(CPU& c) {
     apply_cheat_99_lives(c);
+    apply_cheat_999_flower_coins(c);
     const uint64_t cam = c.x[0];
     const float ratio = current_step_ratio();
     if (!(ratio > 0.01f && ratio < 0.99f)) {
@@ -422,16 +450,57 @@ void grav_scale_update(CPU& c) {
 
 void player_comp_calc(CPU& c) {
     apply_cheat_99_lives(c);
+    apply_cheat_999_flower_coins(c);
     const uint64_t pc = c.x[0];
     const uint64_t step_info = c.x[1];
+    const uint64_t actor_impl = pc ? ld<uint64_t>(pc + 0x10) : 0;
+    {
+        static bool s_star_was_on = false;
+        if (overlay::cheat_invincible() && pc) {
+            st<uint16_t>(pc + 0x7c4, ld<uint16_t>(pc + 0x7c4) | 1u);
+            s_star_was_on = true;
+        } else if (s_star_was_on && pc) {
+            st<uint16_t>(pc + 0x7c4, ld<uint16_t>(pc + 0x7c4) & ~1u);
+            s_star_was_on = false;
+        }
+    }
+    auto apply_moon_jump = [&] {
+        if (!g_get_char_ctrl_fn || !actor_impl) return;
+        CPU tmp = c;
+        tmp.x[0] = actor_impl;
+        g_get_char_ctrl_fn(tmp);
+        const uint64_t cc = tmp.x[0];
+        const uint64_t impl = cc ? ld<uint64_t>(cc + 8) : 0;
+        const uint64_t p40 = impl ? ld<uint64_t>(impl + 0x40) : 0;
+        const uint64_t vel_ov = p40 ? ld<uint64_t>(p40 + 0x38) : 0;
+        static bool s_moon_was_on = false;
+        if (!vel_ov) return;
+        if (overlay::cheat_moon_jump()) {
+            plat::PadState pad{};
+            plat::read_pad(pad);
+            if ((pad.buttons & 0x3u) != 0) {
+                st<uint8_t>(vel_ov + 0x5d, 1u);
+                st<float>(vel_ov + 0x3c, 22.0f);
+                s_moon_was_on = true;
+            } else if (s_moon_was_on) {
+                st<uint8_t>(vel_ov + 0x5d, 0u);
+                s_moon_was_on = false;
+            }
+        } else if (s_moon_was_on) {
+            st<uint8_t>(vel_ov + 0x5d, 0u);
+            s_moon_was_on = false;
+        }
+    };
     const float ratio = step_info ? ld<float>(step_info + 4) : current_step_ratio();
     if (!(ratio > 0.01f && ratio < 0.99f)) {
         g_player_comp_calc.game(c);
+        apply_moon_jump();
         return;
     }
     const int32_t c6cc_before = ld<int32_t>(pc + 0x6cc);
     const int32_t c6d0_before = ld<int32_t>(pc + 0x6d0);
     g_player_comp_calc.game(c);
+    apply_moon_jump();
 
     // 0x2895c8 (1.2.1) truncates step_ratio (< 1.0 above 60 FPS) with fcvtzs to 0,
     // freezing [player_comp+0x6cc] and [+0x6d0] at 0 (breaking Dolphin Kick AttackSensor
@@ -635,6 +704,40 @@ void apply_cheat_99_lives(CPU& c) {
     }
 }
 
+void apply_cheat_999_flower_coins(CPU& c) {
+    if (!overlay::cheat_999_flower_coins() || !g_gamedata_mgr_ptr || !g_gd_get_s32_fn || !g_gd_set_s32_fn) return;
+    const uint64_t mgr = ld<uint64_t>(g_main + g_gamedata_mgr_ptr);
+    if (!mgr) return;
+    const uint64_t out_addr = (c.x[31] - 0x20) & ~15ULL;
+    st<int32_t>(out_addr, 0);
+    CPU tmp = c;
+    tmp.x[31] = out_addr - 0x20;
+    tmp.x[0] = mgr;
+    tmp.x[1] = out_addr;
+    tmp.x[2] = 0xf4ee6827u;
+    g_gd_get_s32_fn(tmp);
+    const int32_t cur = ld<int32_t>(out_addr);
+    if (cur < 999) {
+        CPU w = c;
+        w.x[31] = out_addr - 0x20;
+        w.x[0] = mgr;
+        w.x[1] = 999;
+        w.x[2] = 0xf4ee6827u;
+        g_gd_set_s32_fn(w);
+    }
+}
+
+void player_req_damage_enter(CPU& c) {
+    if (overlay::cheat_invincible() && c.x[0]) {
+        const uint64_t node = c.x[0];
+        const uint32_t w8 = ld<uint32_t>(node + 0x18);
+        st<uint32_t>(node + 0x18, (w8 & 0x3fffffffu) | 0x80000000u);
+        st<uint8_t>(node + 0x1f, ld<uint8_t>(node + 0x1f) | 1u);
+        return;
+    }
+    g_player_req_damage_enter.game(c);
+}
+
 bool matches(uint64_t offset, const Hook& h) {
     const ModuleInfo* main = game_lib().main;
     if (!main || offset + sizeof(uint32_t) * h.code_words > main->text_size || (offset & 3u) != 0) return false;
@@ -694,6 +797,19 @@ void seed_guard_init() {
         else
             log("wonder: 99-lives cheat partial (%s: get=%d write=%d)", v.version, int(g_get_player_rest_fn != nullptr),
                 int(g_write_player_rest_fn != nullptr));
+        g_gamedata_mgr_ptr = v.gamedata_mgr_ptr;
+        if (m && v.gd_get_s32 && matches(v.gd_get_s32, g_gd_get_s32_sig))
+            g_gd_get_s32_fn = m->table[v.gd_get_s32 / 4];
+        if (m && v.gd_set_s32 && matches(v.gd_set_s32, g_gd_set_s32_sig))
+            g_gd_set_s32_fn = m->table[v.gd_set_s32 / 4];
+        if (g_gamedata_mgr_ptr && g_gd_get_s32_fn && g_gd_set_s32_fn)
+            log("wonder: 999-flower-coins cheat ready (%s)", v.version);
+        if (v.player_req_damage_enter && install(v.player_req_damage_enter, g_player_req_damage_enter))
+            log("wonder: invincibility damage-block hook ready (%s)", v.version);
+        if (m && v.get_char_ctrl && matches(v.get_char_ctrl, g_get_char_ctrl_sig)) {
+            g_get_char_ctrl_fn = m->table[v.get_char_ctrl / 4];
+            if (g_get_char_ctrl_fn) log("wonder: moon-jump cheat ready (%s)", v.version);
+        }
         break;
     }
 

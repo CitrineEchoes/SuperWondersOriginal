@@ -432,6 +432,9 @@ void set_aspect_ratio(int ratio) {
 bool low_vram_profile() { return g_settings.low_vram_profile; }
 
 bool cheat_99_lives() { return g_settings.cheat_99_lives && !nextendo::status().enabled; }
+bool cheat_999_flower_coins() { return g_settings.cheat_999_flower_coins && !nextendo::status().enabled; }
+bool cheat_invincible() { return g_settings.cheat_invincible && !nextendo::status().enabled; }
+bool cheat_moon_jump() { return g_settings.cheat_moon_jump && !nextendo::status().enabled; }
 
 void set_low_vram_profile(bool on) {
     g_settings.low_vram_profile = on;
