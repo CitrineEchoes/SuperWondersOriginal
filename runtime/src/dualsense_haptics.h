@@ -1,7 +1,8 @@
-// A DualSense's voice coils for the game's HD rumble, played by RenHDrum (renhdrum.dll beside the game: MIT OR
-// Apache-2.0, loaded at run time, so updating it is replacing the file). Over its cable the controller's own four-channel
-// sound card carries them (its third and fourth channels). Without the DLL, without a cable (Bluetooth is not played) or
-// without a DualSense, nothing here acts and every controller keeps the plain SDL rumble. NX_DUALSENSE_HAPTICS=0 turns it off.
+// A DualSense's voice coils for the game's HD rumble, played by RenHDrum (renhdrum.dll / librenhdrum.so beside the
+// game: MIT OR Apache-2.0, loaded at run time, so updating it is replacing the file). Over its cable the controller's
+// own four-channel sound card carries them (its third and fourth channels). Without the library, without a cable
+// (Bluetooth is not played) or without a DualSense, nothing here acts and every controller keeps the plain SDL rumble.
+// NX_DUALSENSE_HAPTICS=0 turns it off.
 #pragma once
 #include <cstdint>
 

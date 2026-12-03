@@ -22,6 +22,7 @@ static inline std::filesystem::path nx_u8path(std::string_view s) { return std::
 
 #include <nx/runtime.h>
 
+#include "dualsense_haptics.h"
 #include "nvn/nvn_vk.h"
 #include "overlay/overlay.h"
 #include "overlay/settings.h"
@@ -249,7 +250,24 @@ void rumble_player(unsigned player, float low, float high) {
     g_pending_rumble[size_t(slot)].store((1ull << 32) | (uint64_t(low_u16) << 16) | uint64_t(high_u16),
                                          std::memory_order_release);
 }
-void rumble_player_hd(unsigned, const float*, const float*) {}  // no Switch 2 Bluetooth driver here
+void rumble_player_hd(unsigned player, const float left[4], const float right[4]) {
+    int slot = -1;
+    {
+        std::lock_guard lk(g_pad_lock);
+        if (player < g_player_slots.size()) slot = g_player_slots[player];
+    }
+    if (slot < 0 || slot >= int(g_gamepads.size())) return;
+    uint32_t dualsense_id = 0;
+    {
+        std::lock_guard lk(g_gamepad_lock);
+        SDL_Gamepad* pad = g_gamepads[size_t(slot)];
+        if (pad && SDL_GetGamepadType(pad) == SDL_GAMEPAD_TYPE_PS5 &&
+            SDL_GetGamepadConnectionState(pad) != SDL_JOYSTICK_CONNECTION_WIRELESS) {
+            dualsense_id = uint32_t(SDL_GetGamepadID(pad));
+        }
+    }
+    if (dualsense_id) dualsense::play(dualsense_id, left, right, g_rumble_strength.load());
+}
 void rumble(float low, float high) { rumble_player(0, low, high); }
 
 void read_pad(PadState& p) {
@@ -589,7 +607,7 @@ void sample_input() {
     }
     for (size_t slot = 0; slot < g_gamepads.size(); ++slot) {
         const uint64_t req = g_pending_rumble[slot].exchange(0, std::memory_order_acq_rel);
-        if ((req >> 32) && g_gamepads[slot]) {
+        if ((req >> 32) && g_gamepads[slot] && !dualsense::owns(SDL_GetGamepadID(g_gamepads[slot]))) {
             SDL_RumbleGamepad(g_gamepads[slot], Uint16((req >> 16) & 0xFFFFu), Uint16(req & 0xFFFFu), 250);
         }
     }

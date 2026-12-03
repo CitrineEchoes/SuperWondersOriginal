@@ -431,7 +431,7 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         set(NX_VULKAN_INCLUDE "${vulkanheaders_SOURCE_DIR}/include")
     endif()
     add_executable(${NX_GAME} ${NX_RUNTIME_SOURCES} runtime/src/platform_linux.cpp runtime/src/platform_linux_input.cpp
-                   runtime/src/memguard_linux.cpp)
+                   runtime/src/memguard_linux.cpp runtime/src/dualsense_haptics.cpp)
     target_include_directories(${NX_GAME} PRIVATE runtime/include runtime/src third_party/imgui "${NX_GAME_DIR}" "${NX_VULKAN_INCLUDE}")
     target_link_libraries(${NX_GAME} PRIVATE ${NX_GAME_MODULES} SDL3::SDL3 Threads::Threads ${CMAKE_DL_LIBS})
     target_compile_options(${NX_GAME} PRIVATE -fvisibility=hidden)
@@ -439,6 +439,12 @@ elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     # up); shared libraries and the host heap are mapped top-down from near 0x7fff_ffff_ffff. The game runs on its
     # own thread with a 64 MiB stack (platform_linux.cpp).
     target_link_options(${NX_GAME} PRIVATE -no-pie)
+    # A DualSense's voice coils (runtime/src/dualsense_haptics.cpp) are played by RenHDrum, loaded at run time from
+    # beside the program (third_party/renhdrum): replacing the shared library updates it.
+    add_custom_command(TARGET ${NX_GAME} POST_BUILD
+        COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+            "${CMAKE_CURRENT_SOURCE_DIR}/third_party/renhdrum/librenhdrum.so" "$<TARGET_FILE_DIR:${NX_GAME}>"
+        VERBATIM)
 else()
     if(WIN32)
         # SDL's HIDAPI gamepad backend provides native DualSense support without a driver wrapper.

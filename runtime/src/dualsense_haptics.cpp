@@ -1,31 +1,36 @@
-// A DualSense's voice coils for the game's HD rumble, through RenHDrum (renhdrum.dll beside the game, loaded at run
-// time). See dualsense_haptics.h. The DLL's own DSP turns the game's amplitude and frequency per band into samples,
-// which go to the controller's four-channel sound card over its cable (channels 3 and 4 are the voice coils).
+// A DualSense's voice coils for the game's HD rumble, through RenHDrum (renhdrum.dll / librenhdrum.so beside the game,
+// loaded at run time). See dualsense_haptics.h. The library's own DSP turns the game's amplitude and frequency per band
+// into samples, which go to the controller's four-channel sound card over its cable (channels 3 and 4 are the voice
+// coils).
 #include "dualsense_haptics.h"
 
 #include <SDL3/SDL.h>
+#include <nx/runtime.h>
+#ifdef _WIN32
 #include <windows.h>
+#else
+#include <dlfcn.h>
+#include <limits.h>
+#include <pthread.h>
+#include <unistd.h>
+#endif
 
 #include <algorithm>
 #include <atomic>
 #include <chrono>
-#include <cstdarg>
-#include <cstdio>
 #include <cstdlib>
 #include <cstring>
 #include <mutex>
 #include <string>
 #include <thread>
 
-extern "C" void rt_log(const char* fmt, ...);  // platform_win.cpp
-
 namespace nx::dualsense {
 namespace {
 
 struct Dsp;  // RenHdcDualSenseDsp, opaque
 
-// RenHDrum's C ABI (include/renhdrum.h): any 0.5.x keeps it
-constexpr uint32_t kAbi = 0x000500;
+// RenHDrum's C ABI (include/renhdrum.h): 0.7.0+ keeps backwards compatibility within major 0
+constexpr uint32_t kMinAbi = 0x000700;
 constexpr float kFreqLow = 160.0f, kFreqHigh = 320.0f;  // the game's own when it sends none
 constexpr int64_t kStaleMs = 250;                       // a side the game stopped sending to goes silent
 constexpr int64_t kIdleCloseMs = 30000;                 // the controller is let go of after this long quiet
@@ -54,43 +59,83 @@ bool enabled() {
     return on;
 }
 
-// renhdrum.dll from beside the game, by its full path (no search of PATH or the working folder)
-bool load_library() {
+#ifdef _WIN32
+using LibHandle = HMODULE;
+constexpr const char* kLibName = "renhdrum.dll";
+
+LibHandle open_beside_exe() {
     wchar_t exe[MAX_PATH * 2];
     const DWORD n = GetModuleFileNameW(nullptr, exe, DWORD(std::size(exe)));
-    if (n == 0 || n >= std::size(exe)) return false;
+    if (n == 0 || n >= std::size(exe)) return nullptr;
     std::wstring path(exe, n);
     path.resize(path.find_last_of(L"\\/") + 1);
     path += L"renhdrum.dll";
     if (GetFileAttributesW(path.c_str()) == INVALID_FILE_ATTRIBUTES) {
-        rt_log("vibration: renhdrum.dll is not beside the game: the DualSense plays the plain rumble");
-        return false;
+        nx::log("vibration: renhdrum.dll is not beside the game: the DualSense plays the plain rumble");
+        return nullptr;
     }
     HMODULE m = LoadLibraryExW(path.c_str(), nullptr, LOAD_WITH_ALTERED_SEARCH_PATH);
-    if (!m) {
-        rt_log("vibration: renhdrum.dll would not load (error %lu)", GetLastError());
-        return false;
+    if (!m) nx::log("vibration: renhdrum.dll would not load (error %lu)", GetLastError());
+    return m;
+}
+
+void* get_sym(LibHandle m, const char* name) { return reinterpret_cast<void*>(GetProcAddress(m, name)); }
+void close_lib(LibHandle m) { FreeLibrary(m); }
+void set_thread_name(const char*) { SetThreadDescription(GetCurrentThread(), L"dualsense-haptics"); }
+#else
+using LibHandle = void*;
+constexpr const char* kLibName = "librenhdrum.so";
+
+LibHandle open_beside_exe() {
+    char exe[PATH_MAX];
+    const ssize_t n = readlink("/proc/self/exe", exe, sizeof(exe) - 1);
+    if (n <= 0 || size_t(n) >= sizeof(exe)) return nullptr;
+    exe[n] = '\0';
+    std::string path(exe, size_t(n));
+    const size_t slash = path.find_last_of('/');
+    path.resize(slash == std::string::npos ? 0 : slash + 1);
+    path += kLibName;
+    if (access(path.c_str(), F_OK) != 0) {
+        nx::log("vibration: %s is not beside the game: the DualSense plays the plain rumble", kLibName);
+        return nullptr;
     }
-    auto get = [&](const char* name) { return reinterpret_cast<void*>(GetProcAddress(m, name)); };
-    g_api.version = reinterpret_cast<decltype(Api::version)>(get("renhdrum_version"));
-    g_api.create = reinterpret_cast<decltype(Api::create)>(get("renhdrum_dualsense_dsp_create"));
-    g_api.destroy = reinterpret_cast<decltype(Api::destroy)>(get("renhdrum_dualsense_dsp_destroy"));
-    g_api.set_half = reinterpret_cast<decltype(Api::set_half)>(get("renhdrum_dualsense_dsp_set_half_target"));
-    g_api.fill = reinterpret_cast<decltype(Api::fill)>(get("renhdrum_dualsense_dsp_fill_f32"));
+    void* m = dlopen(path.c_str(), RTLD_NOW | RTLD_LOCAL);
+    if (!m) {
+        const char* err = dlerror();
+        nx::log("vibration: %s would not load (%s)", kLibName, err ? err : "unknown error");
+    }
+    return m;
+}
+
+void* get_sym(LibHandle m, const char* name) { return dlsym(m, name); }
+void close_lib(LibHandle m) { dlclose(m); }
+void set_thread_name(const char* name) { pthread_setname_np(pthread_self(), name); }
+#endif
+
+// renhdrum.dll / librenhdrum.so from beside the game, by its full path (no search of PATH or the working folder)
+bool load_library() {
+    LibHandle m = open_beside_exe();
+    if (!m) return false;
+    g_api.version = reinterpret_cast<decltype(Api::version)>(get_sym(m, "renhdrum_version"));
+    g_api.create = reinterpret_cast<decltype(Api::create)>(get_sym(m, "renhdrum_dualsense_dsp_create"));
+    g_api.destroy = reinterpret_cast<decltype(Api::destroy)>(get_sym(m, "renhdrum_dualsense_dsp_destroy"));
+    g_api.set_half = reinterpret_cast<decltype(Api::set_half)>(get_sym(m, "renhdrum_dualsense_dsp_set_half_target"));
+    g_api.fill = reinterpret_cast<decltype(Api::fill)>(get_sym(m, "renhdrum_dualsense_dsp_fill_f32"));
     if (!g_api.version || !g_api.create || !g_api.destroy || !g_api.set_half || !g_api.fill) {
-        rt_log("vibration: renhdrum.dll lacks the DualSense functions: the plain rumble");
-        FreeLibrary(m);
+        nx::log("vibration: %s lacks the DualSense functions: the plain rumble", kLibName);
+        close_lib(m);
         return false;
     }
     const uint32_t v = g_api.version();
-    if ((v & 0xFFFF00u) != (kAbi & 0xFFFF00u)) {
-        rt_log("vibration: renhdrum.dll is version %u.%u.%u, this build wants %u.%u: the plain rumble", (v >> 16) & 0xFF,
-               (v >> 8) & 0xFF, v & 0xFF, (kAbi >> 16) & 0xFF, (kAbi >> 8) & 0xFF);
-        FreeLibrary(m);
+    if ((v >> 16) != (kMinAbi >> 16) || v < kMinAbi) {
+        nx::log("vibration: %s is version %u.%u.%u, this build wants >= %u.%u.%u: the plain rumble", kLibName,
+                (v >> 16) & 0xFF, (v >> 8) & 0xFF, v & 0xFF, (kMinAbi >> 16) & 0xFF, (kMinAbi >> 8) & 0xFF,
+                kMinAbi & 0xFF);
+        close_lib(m);
         return false;
     }
     // (no Switch 2 mode: Super Mario Bros. Wonder is a Switch 1 game, which is RenHDrum's default)
-    rt_log("vibration: RenHDrum %u.%u.%u loaded", (v >> 16) & 0xFF, (v >> 8) & 0xFF, v & 0xFF);
+    nx::log("vibration: RenHDrum %u.%u.%u loaded", (v >> 16) & 0xFF, (v >> 8) & 0xFF, v & 0xFF);
     return true;
 }
 
@@ -144,7 +189,7 @@ void SDLCALL pull(void*, SDL_AudioStream* stream, int additional, int) {
 
 bool usb_open() {
     if (!SDL_InitSubSystem(SDL_INIT_AUDIO)) {
-        rt_log("vibration: SDL audio unavailable: %s", SDL_GetError());
+        nx::log("vibration: SDL audio unavailable: %s", SDL_GetError());
         return false;
     }
     int count = 0;
@@ -161,7 +206,7 @@ bool usb_open() {
     }
     SDL_free(devices);
     if (!found) {
-        rt_log("vibration: %d playback devices named for a DualSense, none with four channels: the plain rumble", named);
+        nx::log("vibration: %d playback devices named for a DualSense, none with four channels: the plain rumble", named);
         return false;
     }
     SDL_AudioSpec want{};
@@ -172,12 +217,12 @@ bool usb_open() {
     SDL_AudioStream* stream = SDL_OpenAudioDeviceStream(found, &want, pull, nullptr);
     SDL_ResetHint(SDL_HINT_AUDIO_DEVICE_SAMPLE_FRAMES);
     if (!stream) {
-        rt_log("vibration: the DualSense's sound card would not open: %s", SDL_GetError());
+        nx::log("vibration: the DualSense's sound card would not open: %s", SDL_GetError());
         return false;
     }
     g_stream = stream;
     SDL_ResumeAudioStreamDevice(stream);
-    rt_log("vibration: the DualSense's voice coils on its cable (48 kHz, four channels)");
+    nx::log("vibration: the DualSense's voice coils on its cable (48 kHz, four channels)");
     return true;
 }
 
@@ -207,7 +252,7 @@ void close_all() {
 }
 
 void worker() {
-    SetThreadDescription(GetCurrentThread(), L"dualsense-haptics");
+    set_thread_name("dualsense-haptics");
     int64_t retry_at = 0;
     for (;;) {
         const int64_t ms = now_ms();
@@ -242,7 +287,7 @@ void worker() {
             }
         }
         if (g_open.is_open) g_gain_percent.store(std::clamp(strength, 0, 100));
-        Sleep(10);
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
     }
 }
 

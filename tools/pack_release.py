@@ -621,7 +621,7 @@ def main():
     if os.path.exists(folder):
         shutil.rmtree(folder)
     exe = f"{GAME}.exe" if WIN else GAME
-    program = [exe] + (["libc++.dll", "libunwind.dll", "renhdrum.dll"] if WIN else [])
+    program = [exe] + (["libc++.dll", "libunwind.dll", "renhdrum.dll"] if WIN else ["librenhdrum.so"])
     for f in program:
         if not os.path.isfile(os.path.join(a.build, f)):
             raise SystemExit(f"{a.build}: no {f} (a build with NX_GAME_LIBRARY=ON)")
