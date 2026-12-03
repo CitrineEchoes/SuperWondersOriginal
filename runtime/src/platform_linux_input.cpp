@@ -92,6 +92,25 @@ void post_to_main(std::function<void()> fn) {  // runs on the main thread soon; 
 
 std::string settings_path() { return data_root() + "/pc-settings.ini"; }
 
+SDL_DisplayID selected_display(int monitor) {
+    int count = 0;
+    SDL_DisplayID* ids = SDL_GetDisplays(&count);
+    SDL_DisplayID id = 0;
+    if (ids && count > 0) id = ids[std::clamp(monitor, 0, count - 1)];
+    if (ids) SDL_free(ids);
+    return id ? id : SDL_GetPrimaryDisplay();
+}
+
+bool display_pixel_size(SDL_DisplayID id, int& w, int& h) {
+    if (!id) return false;
+    const SDL_DisplayMode* dm = SDL_GetCurrentDisplayMode(id);
+    if (!dm || dm->w <= 0 || dm->h <= 0) return false;
+    const float density = dm->pixel_density > 0.0f ? dm->pixel_density : 1.0f;
+    w = int(std::lround(double(dm->w) * double(density)));
+    h = int(std::lround(double(dm->h) * double(density)));
+    return w > 0 && h > 0;
+}
+
 void apply_settings(const overlay::Settings& s, bool persist) {
     overlay::Settings before;
     {
@@ -110,8 +129,7 @@ void apply_settings(const overlay::Settings& s, bool persist) {
     nx::set_audio_output(s.audio_mode, s.stereo_separation);
     nx::set_internal_resolution_preset(s.internal_resolution);  // read at the next boot
     int nw = s.width, nh = s.height;
-    if (const SDL_DisplayMode* dm = SDL_GetCurrentDisplayMode(SDL_GetPrimaryDisplay()); dm && dm->w > 0 && dm->h > 0)
-        nw = dm->w, nh = dm->h;
+    display_pixel_size(selected_display(s.monitor), nw, nh);
     if (nw > 0 && nh > 0) nx::set_native_render_size(uint32_t(nw), uint32_t(nh));
     nx::set_game_language(s.game_language);
     set_memory_limit_gb(s.memory_limit_gb);
@@ -147,8 +165,8 @@ void apply_settings(const overlay::Settings& s, bool persist) {
             if (ids && count > 0) {
                 const int idx = std::clamp(s.monitor, 0, count - 1);
                 has_bounds = SDL_GetDisplayBounds(ids[idx], &bounds);
-                if (const SDL_DisplayMode* dm = SDL_GetCurrentDisplayMode(ids[idx]); dm && dm->w > 0 && dm->h > 0)
-                    nx::set_native_render_size(uint32_t(dm->w), uint32_t(dm->h));
+                int pw = 0, ph = 0;
+                if (display_pixel_size(ids[idx], pw, ph)) nx::set_native_render_size(uint32_t(pw), uint32_t(ph));
             }
             if (ids) SDL_free(ids);
             if (s.fullscreen) {
@@ -384,10 +402,7 @@ void apply_aspect_env(overlay::Settings& s, bool overwrite) {
                       profile && std::strcmp(profile, "32:9") == 0 ? 2 :
                       profile && std::strcmp(profile, "16:9") == 0 ? 0 : std::clamp(s.aspect_ratio, 0, 3);
     int disp_w = s.width, disp_h = s.height;
-    if (s.fullscreen) {
-        if (const SDL_DisplayMode* dm = SDL_GetCurrentDisplayMode(SDL_GetPrimaryDisplay()); dm && dm->w > 0 && dm->h > 0)
-            disp_w = dm->w, disp_h = dm->h;
-    }
+    if (s.fullscreen) display_pixel_size(selected_display(s.monitor), disp_w, disp_h);
     const double target_aspect = ratio == 1 ? (64.0 / 27.0) : ratio == 2 ? (32.0 / 9.0) : ratio == 3 ? (16.0 / 10.0) : (16.0 / 9.0);
     const double disp_aspect = disp_h > 0 ? double(disp_w) / double(disp_h) : 0.0;
     const bool uw = ratio == 1 || ratio == 2; char uw_res[32];
@@ -428,10 +443,10 @@ void load_player_settings() {
         if (SDL_DisplayID* ids = SDL_GetDisplays(&count)) {
             for (int i = 0; i < count; ++i) {
                 const char* name = SDL_GetDisplayName(ids[i]);
-                const SDL_DisplayMode* dm = SDL_GetCurrentDisplayMode(ids[i]);
+                int pw = 0, ph = 0;
                 char buf[256];
-                if (dm && dm->w > 0 && dm->h > 0)
-                    std::snprintf(buf, sizeof buf, "Monitor %d: %s (%dx%d)", i + 1, name && *name ? name : "Display", dm->w, dm->h);
+                if (display_pixel_size(ids[i], pw, ph))
+                    std::snprintf(buf, sizeof buf, "Monitor %d: %s (%dx%d)", i + 1, name && *name ? name : "Display", pw, ph);
                 else
                     std::snprintf(buf, sizeof buf, "Monitor %d: %s", i + 1, name && *name ? name : "Display");
                 out.emplace_back(buf);

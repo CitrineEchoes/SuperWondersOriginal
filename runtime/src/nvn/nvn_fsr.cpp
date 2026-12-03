@@ -233,14 +233,17 @@ bool fsr_active() { return forced() >= 0 ? forced() == 1 : g_on.load(); }
 
 bool fsr_record(VkCommandBuffer cb, GpuImage& src, GpuImage& dst, VkExtent2D extent, const int32_t* crop) {
     if (!fsr_active() || !extent.width || !extent.height) return false;
+    const PresentRect fit = fit_present_rect(src.width, src.height, extent);
+    const VkExtent2D out_extent{fit.w, fit.h};
     // Upscaling only, of the whole image (a crop that is not all of it keeps the blit).
-    if (src.width > extent.width || src.height > extent.height || (src.width == extent.width && src.height == extent.height))
+    if (src.width > out_extent.width || src.height > out_extent.height ||
+        (src.width == out_extent.width && src.height == out_extent.height))
         return false;
     const uint32_t lw = src.logical_width ? src.logical_width : src.width;
     const uint32_t lh = src.logical_height ? src.logical_height : src.height;
     if (crop && crop[2] > 0 && crop[3] > 0 && (crop[0] || crop[1] || uint32_t(crop[2]) != lw || uint32_t(crop[3]) != lh))
         return false;
-    if (!init() || !ensure_size(extent)) return false;
+    if (!init() || !ensure_size(out_extent)) return false;
     VkImageView view = source_view(src);
     if (!view) return false;
     VkDescriptorSet easu_set = g_easu_sets[g_easu_next++ % kRing];
@@ -249,11 +252,11 @@ bool fsr_record(VkCommandBuffer cb, GpuImage& src, GpuImage& dst, VkExtent2D ext
     transition(cb, src, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
     transition(cb, g_mid, VK_IMAGE_LAYOUT_GENERAL);
     transition(cb, g_out, VK_IMAGE_LAYOUT_GENERAL);
-    const uint32_t gx = (extent.width + 15) / 16, gy = (extent.height + 15) / 16;
+    const uint32_t gx = (out_extent.width + 15) / 16, gy = (out_extent.height + 15) / 16;
 
     AU1 easu[16] = {};
     FsrEasuCon(easu, easu + 4, easu + 8, easu + 12, AF1(src.width), AF1(src.height), AF1(src.width), AF1(src.height),
-               AF1(extent.width), AF1(extent.height));
+               AF1(out_extent.width), AF1(out_extent.height));
     p_vkCmdBindPipeline(cb, VK_PIPELINE_BIND_POINT_COMPUTE, g_easu.pipeline);
     p_vkCmdBindDescriptorSets(cb, VK_PIPELINE_BIND_POINT_COMPUTE, g_easu.layout, 0, 1, &easu_set, 0, nullptr);
     p_vkCmdPushConstants(cb, g_easu.layout, VK_SHADER_STAGE_COMPUTE_BIT, 0, sizeof easu, easu);
@@ -278,16 +281,19 @@ bool fsr_record(VkCommandBuffer cb, GpuImage& src, GpuImage& dst, VkExtent2D ext
 
     transition(cb, g_out, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL);
     transition(cb, dst, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL);
+    if (fit.w < extent.width || fit.h < extent.height) clear_image_black(cb, dst);
     VkImageBlit blit{};
     blit.srcSubresource = blit.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
-    blit.srcOffsets[1] = blit.dstOffsets[1] = {int32_t(extent.width), int32_t(extent.height), 1};
+    blit.srcOffsets[1] = {int32_t(out_extent.width), int32_t(out_extent.height), 1};
+    blit.dstOffsets[0] = {fit.x, fit.y, 0};
+    blit.dstOffsets[1] = {fit.x + int32_t(fit.w), fit.y + int32_t(fit.h), 1};
     p_vkCmdBlitImage(cb, g_out.image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, dst.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
                      1, &blit, VK_FILTER_NEAREST);
     static bool logged = false;
     if (!logged) {
         logged = true;
         log("nvn/vk: FSR 1 upscaling %ux%u (Vulkan format %d) to %ux%u (sharpness %.2f stops)", src.width, src.height,
-            int(src.format), extent.width, extent.height, double(g_sharpness.load()));
+            int(src.format), out_extent.width, out_extent.height, double(g_sharpness.load()));
     }
     return true;
 }

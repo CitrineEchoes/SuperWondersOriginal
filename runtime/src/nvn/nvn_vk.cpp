@@ -933,6 +933,27 @@ uint64_t gpu_vram_bytes() {
     return total;
 }
 
+PresentRect fit_present_rect(uint32_t src_w, uint32_t src_h, VkExtent2D dst) {
+    if (!src_w || !src_h || !dst.width || !dst.height) return {0, 0, dst.width, dst.height};
+    const double src_aspect = double(src_w) / double(src_h);
+    const double dst_aspect = double(dst.width) / double(dst.height);
+    // Within ~1% (e.g. 16:9 image in a 16:9 window with 1px rounding): fill the swapchain with no bars.
+    if (std::fabs(src_aspect - dst_aspect) / dst_aspect <= 0.01) return {0, 0, dst.width, dst.height};
+    uint32_t w = dst.width, h = dst.height;
+    if (src_aspect > dst_aspect) {
+        h = std::clamp(uint32_t(std::lround(double(dst.width) / src_aspect)), 1u, dst.height);
+    } else {
+        w = std::clamp(uint32_t(std::lround(double(dst.height) * src_aspect)), 1u, dst.width);
+    }
+    return {int32_t((dst.width - w) / 2), int32_t((dst.height - h) / 2), w, h};
+}
+
+void clear_image_black(VkCommandBuffer cb, GpuImage& dst) {
+    const VkClearColorValue black{{0.0f, 0.0f, 0.0f, 1.0f}};
+    const VkImageSubresourceRange rr{VK_IMAGE_ASPECT_COLOR_BIT, 0, 1, 0, 1};
+    p_vkCmdClearColorImage(cb, dst.image, VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, &black, 1, &rr);
+}
+
 void gpu_present(uint64_t texture, const int32_t* crop) {
     thread_local bool prio_set = false;
     if (!prio_set) plat::set_thread_high_priority(), prio_set = true;
@@ -1037,8 +1058,13 @@ void gpu_present(uint64_t texture, const int32_t* crop) {
             const int32_t y1 = int32_t(std::lround((crop[1] + crop[3]) * scale_y));
             blit.srcOffsets[0] = {x0, y0, 0}, blit.srcOffsets[1] = {x1, y1, 1};
         }
+        const uint32_t src_w = uint32_t(std::max<int32_t>(1, blit.srcOffsets[1].x - blit.srcOffsets[0].x));
+        const uint32_t src_h = uint32_t(std::max<int32_t>(1, blit.srcOffsets[1].y - blit.srcOffsets[0].y));
+        const PresentRect fit = fit_present_rect(src_w, src_h, g_sc_extent);
+        if (fit.w < g_sc_extent.width || fit.h < g_sc_extent.height) clear_image_black(g_cb, dst);
         blit.dstSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
-        blit.dstOffsets[1] = {int32_t(g_sc_extent.width), int32_t(g_sc_extent.height), 1};
+        blit.dstOffsets[0] = {fit.x, fit.y, 0};
+        blit.dstOffsets[1] = {fit.x + int32_t(fit.w), fit.y + int32_t(fit.h), 1};
         p_vkCmdBlitImage(g_cb, in->image, VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL, dst.image,
                          VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL, 1, &blit, VK_FILTER_LINEAR);
     }
