@@ -1404,6 +1404,69 @@ void audio(MenuContext& c, const Labels& l) {
     if (rows::integer(sep_label, &s.stereo_separation, 0, 100, 5, kDefaults.stereo_separation, "%d%%", sep_desc))
         settings_changed(true);
     rows::indent(-1);
+    {
+        constexpr const char* kDsSpeakerText[13][5] = {
+            {"DualSense speaker", "Controller speaker volume",
+             "Adjusts the DualSense controller's built-in speaker volume over USB or Bluetooth (0-100%).",
+             "Talking Flower on controller speaker",
+             "Routes Talking Flower voices through the DualSense controller speaker instead of the main speakers."},
+            {"Altoparlante DualSense", "Volume altoparlante controller",
+             "Regola il volume dell'altoparlante integrato del DualSense via USB o Bluetooth (0-100%).",
+             "Fiore Parlante sull'altoparlante",
+             "Invia le voci del Fiore Parlante all'altoparlante del controller DualSense invece che alle casse principali."},
+            {"DualSense-Lautsprecher", "Controller-Lautsprecher-Lautstärke",
+             "Passt die Lautstärke des integrierten DualSense-Lautsprechers per USB oder Bluetooth an (0-100%).",
+             "Plauderblume über Controller-Lautsprecher",
+             "Leitet die Stimmen der Plauderblume über den Lautsprecher des DualSense statt der Hauptlautsprecher."},
+            {"Haut-parleur DualSense", "Volume du haut-parleur de la manette",
+             "Règle le volume du haut-parleur intégré de la DualSense en USB ou Bluetooth (0-100%).",
+             "Fleur cancaneuse sur le haut-parleur",
+             "Envoie les voix de la fleur cancaneuse vers le haut-parleur de la DualSense au lieu des enceintes principales."},
+            {"Altavoz DualSense", "Volumen del altavoz del mando",
+             "Ajusta el volumen general del altavoz integrado del mando DualSense por USB o Bluetooth (0-100%).",
+             "Flor parlante en altavoz del mando",
+             "Envía las voces de la Flor parlante por el altavoz del mando DualSense en lugar de los altavoces principales."},
+            {"DualSense 스피커", "컨트롤러 스피커 음량",
+             "DualSense 컨트롤러 내장 스피커 음량을 설정합니다 (0-100%).",
+             "컨트롤러 스피커로 플라워 음성 출력",
+             "플라워 음성을 기본 스피커 대신 DualSense 컨트롤러 스피커로 보냅니다."},
+            {"DualSense スピーカー", "コントローラースピーカー音量",
+             "DualSense コントローラー本体スピーカーの音量を調整します (0-100%)。",
+             "フラワーの声をコントローラースピーカーから出力",
+             "フラワーの音声をメインスピーカーではなく DualSense のスピーカーに出力します。"},
+            {"مكبر صوت DualSense", "مستوى صوت مكبر يد التحكم",
+             "يضبط مستوى صوت مكبر الصوت المدمج في يد التحكم DualSense عبر USB أو Bluetooth (0-100%).",
+             "الزهرة المتكلمة عبر مكبر يد التحكم",
+             "يوجه أصوات الزهرة المتكلمة إلى مكبر يد التحكم DualSense بدلا من السماعات الرئيسية."},
+            {"Динамик DualSense", "Громкость динамика геймпада",
+             "Регулирует громкость встроенного динамика DualSense по USB или Bluetooth (0-100%).",
+             "Говорящий цветок через динамик геймпада",
+             "Выводит голос Говорящего цветка через динамик DualSense вместо основных колонок."},
+            {"DualSense hoparlörü", "Kontrolcü hoparlör ses seviyesi",
+             "USB veya Bluetooth üzerinden DualSense kontrolcüsünün dahili hoparlör sesini ayarlar (0-100%).",
+             "Konuşan Çiçek kontrolcü hoparlöründen",
+             "Konuşan Çiçek seslerini ana hoparlör yerine DualSense hoparlörüne yönlendirir."},
+            {"DualSense-luidspreker", "Volume van controllerluidspreker",
+             "Stelt het volume van de ingebouwde luidspreker van de DualSense via USB of Bluetooth in (0-100%).",
+             "Pratende Bloem via controllerluidspreker",
+             "Stuurt de stemmen van de Pratende Bloem naar de luidspreker van de DualSense in plaats van de gewone luidsprekers."},
+            {"DualSense 音频", "手柄音频音量",
+             "调整 DualSense 手柄内置声音输出音量（0-100%）。",
+             "通过手柄播放花语音",
+             "将花语音输出到 DualSense 手柄，而不是主音频输出。"},
+            {"DualSense 音訊", "控制器音訊音量",
+             "調整 DualSense 控制器內建聲音輸出音量（0-100%）。",
+             "透過控制器播放花語音",
+             "將花語音輸出到 DualSense 控制器，而非主音訊輸出。"},
+        };
+        rows::section(kDsSpeakerText[lang][0]);
+        if (rows::integer(kDsSpeakerText[lang][1], &s.dualsense_speaker_volume, 0, 100, 5,
+                          kDefaults.dualsense_speaker_volume, "%d%%", kDsSpeakerText[lang][2]))
+            settings_changed(true);
+        if (rows::toggle(kDsSpeakerText[lang][3], &s.dualsense_talk_flower, kDefaults.dualsense_talk_flower,
+                         kDsSpeakerText[lang][4]))
+            settings_changed(true);
+    }
     rows::section(l.game_language);
     const int game_lang_count = overlay::game_version() == "1.2.1" ? int(std::size(kGameLanguageNames)) : 16;
     if (rows::choice(l.game_language, &s.game_language, kGameLanguageNames, game_lang_count,
@@ -1416,6 +1479,8 @@ void audio(MenuContext& c, const Labels& l) {
         if (rows::action(rlabel, "", kExtraUiText[lang].reset_tab_desc)) {
             s.volume = kDefaults.volume, s.muted = kDefaults.muted, s.mute_in_background = kDefaults.mute_in_background;
             s.audio_mode = kDefaults.audio_mode, s.stereo_separation = kDefaults.stereo_separation;
+            s.dualsense_talk_flower = kDefaults.dualsense_talk_flower;
+            s.dualsense_speaker_volume = kDefaults.dualsense_speaker_volume;
             s.game_language = kDefaults.game_language;
             settings_changed(true);
             ui::notify(kExtraUiText[lang].reset_tab_note);

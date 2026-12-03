@@ -34,6 +34,8 @@ namespace fs = std::filesystem;
 
 namespace nx {
 
+void register_talk_flower_path(const std::filesystem::path& host_path);
+
 namespace {
 
 // NX_TRACE_FS=1: every file the game opens (and the ones it looks for and does not find).
@@ -336,6 +338,7 @@ void OpenFile(CPU& c) {  // (FileHandle* out, path, int mode: 1 read, 2 write, 4
     g_files[h] = std::make_shared<File>(f, guest);
     st<uint64_t>(c.x[0], h);
     if (trace_fs()) log("fs: OpenFile(%s, %d) -> %llu", guest.c_str(), mode, (unsigned long long)h);
+    if (guest.find("TalkFlower_") != std::string::npos) register_talk_flower_path(p);
     play::file_opened(guest);
     game::file_opened(guest.c_str());
     c.x[0] = kOk;

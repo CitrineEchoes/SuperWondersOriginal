@@ -4,6 +4,7 @@
 // Without a device the same pacing runs on a timer. Audio input reports no devices. SDK 16 games (Wonder) use the
 // AudioRenderer instead, rendered in process; its final mix goes to the same device (see below).
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -12,10 +13,14 @@
 #include <cstdlib>
 #include <cstring>
 #include <deque>
+#include <filesystem>
+#include <memory>
 #include <mutex>
+#include <string>
 #include <thread>
 #include <vector>
 
+#include "dualsense_haptics.h"
 #include "kernel.h"
 #include "platform.h"
 
@@ -409,6 +414,134 @@ void CommandListProcessorProcess(CPU& c) {
     capture_device_sink(proc);
 }
 
+#if (defined(__linux__) && !defined(__ANDROID__)) || defined(_WIN32)
+struct TalkFlowerTable {
+    static constexpr size_t kSlots = 4096;  // 743 voices (~755 channels) -> <19% load, L2-cache resident
+    struct Slot {
+        uint64_t k0 = 0;
+        uint8_t coeffs[32]{};
+        uint8_t ch = 0;
+        bool used = false;
+    };
+    std::array<Slot, kSlots> slots{};
+    size_t count = 0;
+
+    static size_t hash_k0(uint64_t k0) { return size_t((k0 * 11400714819323198485ull) >> 52) & (kSlots - 1); }
+
+    bool insert(const uint8_t coeffs[32], uint8_t ch) {
+        uint64_t k0 = 0;
+        std::memcpy(&k0, coeffs, 8);
+        size_t i = hash_k0(k0);
+        for (size_t step = 0; step < kSlots; ++step, i = (i + 1) & (kSlots - 1)) {
+            Slot& s = slots[i];
+            if (!s.used) {
+                s.k0 = k0;
+                std::memcpy(s.coeffs, coeffs, 32);
+                s.ch = ch;
+                s.used = true;
+                ++count;
+                return true;
+            }
+            if (s.k0 == k0 && std::memcmp(s.coeffs, coeffs, 32) == 0) return false;
+        }
+        return false;
+    }
+
+    int match(const uint8_t* p) const {
+        uint64_t k0 = 0;
+        std::memcpy(&k0, p, 8);
+        size_t i = hash_k0(k0);
+        for (size_t step = 0; step < kSlots; ++step, i = (i + 1) & (kSlots - 1)) {
+            const Slot& s = slots[i];
+            if (!s.used) return -1;
+            if (s.k0 == k0 && std::memcmp(s.coeffs, p, 32) == 0) return int(s.ch);
+        }
+        return -1;
+    }
+};
+
+std::mutex g_tf_lock;
+std::vector<std::string> g_tf_indexed_dirs;
+std::vector<std::unique_ptr<TalkFlowerTable>> g_tf_tables;
+std::atomic<const TalkFlowerTable*> g_tf_table{nullptr};
+
+bool speaker_only() {
+    static const bool on = [] {
+        const char* e = std::getenv("NX_DUALSENSE_SPEAKER_ONLY");
+        return !(e && e[0] == '0');
+    }();
+    return on;
+}
+
+void index_talk_flower_bwav_dir(TalkFlowerTable& tbl, const std::filesystem::path& dir, size_t& files, size_t& entries) {
+    std::error_code ec;
+    if (!std::filesystem::is_directory(dir, ec)) return;
+    for (const auto& ent : std::filesystem::directory_iterator(dir, ec)) {
+        if (!ent.is_regular_file(ec)) continue;
+        const std::filesystem::path& fp = ent.path();
+        if (fp.extension() != ".bwav") continue;
+        const auto u8p = fp.u8string();
+        FILE* f = plat::fopen_utf8(std::string(reinterpret_cast<const char*>(u8p.data()), u8p.size()), "rb");
+        if (!f) continue;
+        uint8_t hdr[0xA8];
+        const size_t n = std::fread(hdr, 1, sizeof hdr, f);
+        std::fclose(f);
+        if (n < 0x54 || std::memcmp(hdr, "BWAV", 4) != 0) continue;
+        ++files;
+        uint16_t ch_count = 0;
+        std::memcpy(&ch_count, hdr + 0x0E, 2);
+        const uint16_t lim = std::min<uint16_t>(ch_count, 2);
+        for (uint16_t ch = 0; ch < lim; ++ch) {
+            const size_t off = 0x10 + size_t(ch) * 0x4C;
+            if (off + 0x30 > n) break;
+            uint16_t codec = 0;
+            std::memcpy(&codec, hdr + off, 2);
+            if (codec != 1) continue;  // DSP-ADPCM
+            if (tbl.insert(hdr + off + 0x10, uint8_t(ch))) ++entries;
+        }
+    }
+}
+
+void DecodeFromWaveBuffers(CPU& c) {
+    static uint64_t real = find_symbol("_ZN2nn5audio3dsp21DecodeFromWaveBuffersERKNS1_25DecodeFromWaveBuffersArgsE");
+    const uint64_t args = c.x[0];
+    call(c, real);
+    if (!dualsense::speaker_active() || !args) return;
+    const TalkFlowerTable* tbl = g_tf_table.load(std::memory_order_acquire);
+    if (!tbl) return;
+    if (ld<int32_t>(args + 0x00) != 6) return;  // ADPCM v2
+    const uint64_t adpcm_ptr = ld<uint64_t>(args + 0x40);
+    if (!adpcm_ptr) return;
+    const int ch_idx = tbl->match(reinterpret_cast<const uint8_t*>(adpcm_ptr));
+    if (ch_idx < 0) return;
+    const uint64_t out_ptr = ld<uint64_t>(args + 0x08);
+    const int32_t target_rate = ld<int32_t>(args + 0x34);
+    const int32_t count = ld<int32_t>(args + 0x38);
+    if (!out_ptr || count <= 0 || count > 1024) return;
+    static std::atomic<bool> logged_match{false};
+    if (!logged_match.exchange(true, std::memory_order_relaxed)) {
+        log("audio: Talking Flower voice matched (ch %d, %d Hz, %d samples, speaker_only=%d)", ch_idx, target_rate,
+            count, speaker_only() ? 1 : 0);
+    }
+    auto* samples = reinterpret_cast<int32_t*>(out_ptr);
+    if (ch_idx == 0) {
+        float pcm[1024];
+        bool any = false;
+        for (int32_t i = 0; i < count; ++i) {
+            const int32_t s = samples[i];
+            any |= s != 0;
+            pcm[i] = float(s) * (1.0f / 32768.0f);
+        }
+        if (any) {
+            const uint64_t voice_state = ld<uint64_t>(args + 0x10);
+            const uint32_t voice_id = uint32_t(voice_state ^ (voice_state >> 32));
+            dualsense::push_game_audio(voice_id, pcm, size_t(count), 1, target_rate > 0 ? target_rate : 48000);
+        }
+    }
+    if (speaker_only()) std::memset(samples, 0, size_t(count) * sizeof(int32_t));
+}
+#endif
+
 void write_wav(const char* path, const std::vector<int16_t>& pcm, int channels) {
     FILE* f = std::fopen(path, "wb");
     if (!f) return;
@@ -617,6 +750,44 @@ void set_audio_output(int mode, int stereo_separation) {
     g_stereo_separation.store(std::clamp(stereo_separation, 0, 100), std::memory_order_relaxed);
 }
 
+void register_talk_flower_path(const std::filesystem::path& host_path) {
+#if (defined(__linux__) && !defined(__ANDROID__)) || defined(_WIN32)
+    namespace fs = std::filesystem;
+    const auto u8str = [](const fs::path& p) {
+        const auto s = p.u8string();
+        return std::string(reinterpret_cast<const char*>(s.data()), s.size());
+    };
+    const std::string fname = u8str(host_path.filename());
+    const std::string pname = u8str(host_path.parent_path().filename());
+    fs::path voice_dir;
+    if (fname.rfind("TalkFlower_", 0) == 0) voice_dir = host_path.parent_path();
+    else if (pname.rfind("TalkFlower_", 0) == 0) voice_dir = host_path.parent_path().parent_path();
+    else return;
+    const std::string dir_key = u8str(voice_dir);
+    std::lock_guard lk(g_tf_lock);
+    if (std::find(g_tf_indexed_dirs.begin(), g_tf_indexed_dirs.end(), dir_key) != g_tf_indexed_dirs.end()) return;
+    // Keep previously indexed directories (needed for regional overrides like CNzh->TWzh and USfr->EUfr)
+    // unless hash table load reaches 50%.
+    const bool extend = !g_tf_tables.empty() && g_tf_tables.back()->count < TalkFlowerTable::kSlots / 2;
+    auto tbl = extend ? std::make_unique<TalkFlowerTable>(*g_tf_tables.back()) : std::make_unique<TalkFlowerTable>();
+    if (!extend) g_tf_indexed_dirs.clear();
+    size_t files = 0, entries = 0;
+    index_talk_flower_bwav_dir(*tbl, voice_dir / "TalkFlower_Placement_Stream", files, entries);
+    index_talk_flower_bwav_dir(*tbl, voice_dir / "TalkFlower_VoiceOnly_Stream", files, entries);
+    g_tf_indexed_dirs.push_back(dir_key);
+    if (entries > 0) {
+        const size_t total = tbl->count;
+        const TalkFlowerTable* raw = tbl.get();
+        g_tf_tables.push_back(std::move(tbl));
+        g_tf_table.store(raw, std::memory_order_release);
+        log("audio: indexed %zu Talking Flower BWAVs (%zu ADPCM channels, %zu total) for DualSense speaker", files,
+            entries, total);
+    }
+#else
+    (void)host_path;
+#endif
+}
+
 NX_HLE("_ZN2nn5audio39AcquireAudioDeviceNotificationForOutputEPNS_2os11SystemEventE", AcquireAudioDeviceNotificationForOutput);
 NX_HLE("_ZN2nn5audio25ListAudioOutputDeviceNameEPNS0_15AudioDeviceNameEi", ListAudioOutputDeviceName);
 NX_HLE("_ZN2nn5audio30GetActiveAudioOutputDeviceNameEPNS0_15AudioDeviceNameE", GetActiveAudioOutputDeviceName);
@@ -638,6 +809,9 @@ NX_HLE("_ZN2nn5audio32CreateAudioRendererManagerByHipcEv", CreateAudioRendererMa
 NX_HLE("_ZN2nn5audio17OpenAudioRendererEPNS0_19AudioRendererHandleEPNS_2os11SystemEventERKNS0_22AudioRendererParameterEPvm", OpenAudioRenderer);
 NX_HLE("__audio_render_thread", audio_render_thread);
 NX_HLE("_ZN2nn5audio3dsp20CommandListProcessor7ProcessEv", CommandListProcessorProcess);
+#if (defined(__linux__) && !defined(__ANDROID__)) || defined(_WIN32)
+NX_HLE("_ZN2nn5audio3dsp21DecodeFromWaveBuffersERKNS1_25DecodeFromWaveBuffersArgsE", DecodeFromWaveBuffers);
+#endif
 NX_HLE("_ZN2nn5audio6server17AudioRenderSystem6UpdateEPvmS3_mPKvm", AudioRenderSystemUpdate);
 
 }  // namespace nx

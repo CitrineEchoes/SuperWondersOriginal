@@ -109,6 +109,7 @@ void apply_settings(const overlay::Settings& s, bool persist) {
     g_ignore_pad_in_background.store(s.ignore_pad_in_background, std::memory_order_relaxed);
     update_audio_gain(s);
     nx::set_audio_output(s.audio_mode, s.stereo_separation);
+    nx::dualsense::configure_speaker(s.dualsense_talk_flower, s.dualsense_speaker_volume);
     nx::set_internal_resolution_preset(s.internal_resolution);  // read at the next boot
     int nw = s.width, nh = s.height;
     if (const SDL_DisplayMode* dm = SDL_GetCurrentDisplayMode(SDL_GetPrimaryDisplay()); dm && dm->w > 0 && dm->h > 0)
@@ -127,6 +128,7 @@ void apply_settings(const overlay::Settings& s, bool persist) {
     nvn::set_hdr_sdr_eotf(s.hdr_sdr_eotf);
     nvn::set_hdr_grading(s.hdr_exposure, s.hdr_contrast, s.hdr_shadows, s.hdr_saturation, s.hdr_highlight_saturation);
     g_rumble_strength = std::clamp(s.rumble, 0, 100);
+    nx::dualsense::set_strength(g_rumble_strength.load(std::memory_order_relaxed));
     for (size_t slot = 0; slot < 4; ++slot) {
         g_pad_left_deadzone[slot] = std::clamp(s.pad_left_deadzones[slot], 0, 34);
         g_pad_right_deadzone[slot] = std::clamp(s.pad_right_deadzones[slot], 0, 34);
@@ -258,15 +260,23 @@ void rumble_player_hd(unsigned player, const float left[4], const float right[4]
     }
     if (slot < 0 || slot >= int(g_gamepads.size())) return;
     uint32_t dualsense_id = 0;
+    bool bluetooth = false;
+    std::string hid_path, serial;
+    uint16_t pid = 0x0CE6;
     {
         std::lock_guard lk(g_gamepad_lock);
         SDL_Gamepad* pad = g_gamepads[size_t(slot)];
-        if (pad && SDL_GetGamepadType(pad) == SDL_GAMEPAD_TYPE_PS5 &&
-            SDL_GetGamepadConnectionState(pad) != SDL_JOYSTICK_CONNECTION_WIRELESS) {
+        if (pad && SDL_GetGamepadType(pad) == SDL_GAMEPAD_TYPE_PS5 && SDL_GetGamepadSteamHandle(pad) == 0) {
             dualsense_id = uint32_t(SDL_GetGamepadID(pad));
+            bluetooth = SDL_GetGamepadConnectionState(pad) == SDL_JOYSTICK_CONNECTION_WIRELESS;
+            if (const char* p = SDL_GetGamepadPath(pad)) hid_path = p;
+            if (const char* s = SDL_GetGamepadSerial(pad)) serial = s;
+            if (const Uint16 p_id = SDL_GetGamepadProduct(pad)) pid = p_id;
         }
     }
-    if (dualsense_id) dualsense::play(dualsense_id, left, right, g_rumble_strength.load());
+    if (dualsense_id)
+        dualsense::play(dualsense_id, left, right, g_rumble_strength.load(), bluetooth, hid_path.c_str(),
+                        serial.c_str(), pid);
 }
 void rumble(float low, float high) { rumble_player(0, low, high); }
 
@@ -579,7 +589,11 @@ void sample_input() {
     std::lock_guard gamepad_lock(g_gamepad_lock);
     bool any_connected = false;
     for (auto& pad : g_gamepads) {
-        if (pad && !SDL_GamepadConnected(pad)) SDL_CloseGamepad(pad), pad = nullptr;
+        if (pad && !SDL_GamepadConnected(pad)) {
+            dualsense::notify_disconnected(uint32_t(SDL_GetGamepadID(pad)));
+            SDL_CloseGamepad(pad);
+            pad = nullptr;
+        }
         if (pad) any_connected = true;
     }
     static uint64_t last_scan = 0;
@@ -599,6 +613,11 @@ void sample_input() {
                         SDL_SetGamepadSensorEnabled(open, SDL_SENSOR_GYRO, true);
                     if (SDL_GamepadHasSensor(open, SDL_SENSOR_ACCEL))
                         SDL_SetGamepadSensorEnabled(open, SDL_SENSOR_ACCEL, true);
+                    if (SDL_GetGamepadType(open) == SDL_GAMEPAD_TYPE_PS5 && SDL_GetGamepadSteamHandle(open) == 0) {
+                        const bool bt = SDL_GetGamepadConnectionState(open) == SDL_JOYSTICK_CONNECTION_WIRELESS;
+                        dualsense::notify_connected(uint32_t(SDL_GetGamepadID(open)), bt, SDL_GetGamepadPath(open),
+                                                    SDL_GetGamepadSerial(open), SDL_GetGamepadProduct(open));
+                    }
                 }
                 break;
             }
