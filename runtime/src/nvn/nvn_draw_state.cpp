@@ -25,7 +25,23 @@ void draw_command(VkCommandBuffer cb, const Cmd& c, const CmdList& list, const T
             if (c.i[0] >= 0 && c.i[0] < kStages && c.i[1] >= 0 && c.i[1] < 16) s.images[c.i[0]][c.i[1]] = c.a[0];
             break;
         case Cmd::DispatchCompute: dispatch_call(cb, c); break;
-        case Cmd::SetRenderEnable: s.render_enable = c.n != 0; break;
+        case Cmd::SetRenderEnable: {
+            if (c.mask == 0) {
+                s.render_enable = c.n != 0;
+            } else {
+                const uint8_t* p0 = c.a[0] ? guest_bytes(c.a[0]) : nullptr;
+                const uint8_t* p1 = c.a[0] ? guest_bytes(c.a[0] + 16) : nullptr;
+                if (!p0 || !p1) {
+                    s.render_enable = true;
+                } else {
+                    uint64_t a = 0, b = 0;
+                    std::memcpy(&a, p0, sizeof a);
+                    std::memcpy(&b, p1, sizeof b);
+                    s.render_enable = c.mask == 1 ? (a == b) : c.mask == 2 ? (a != b) : true;
+                }
+            }
+            break;
+        }
         case Cmd::SetScissor:
             std::memcpy(s.scissor, c.i, sizeof s.scissor), s.has_scissor = true;
             break;
@@ -125,7 +141,10 @@ void draw_command(VkCommandBuffer cb, const Cmd& c, const CmdList& list, const T
                 // NX_FAKE_GPU_TIME=1: every report of a submit carries the submit's start (a GPU with no cost):
                 // the game picks its present interval from the timings it measures (bisecting its 30 fps mode).
                 static const bool fake = std::getenv("NX_FAKE_GPU_TIME") != nullptr;
-                uint64_t v[2] = {++reports, fake ? submit_start_ns() : plat::monotonic_ns()};
+                // Timestamp reports (0 = TIMESTAMP, 16 = TIMESTAMP_TOP) have counter = 0 on NVN hardware; conditional
+                // clear guards initialize counter = 1 and expect the first ReportCounter to zero it.
+                const uint64_t val = (c.n == 0 || c.n == 16) ? 0 : ++reports;
+                uint64_t v[2] = {val, fake ? submit_start_ns() : plat::monotonic_ns()};
                 std::memcpy(p, v, sizeof v);
                 dedup_invalidate(p, sizeof v);
                 written_cpu_write(p, sizeof v);

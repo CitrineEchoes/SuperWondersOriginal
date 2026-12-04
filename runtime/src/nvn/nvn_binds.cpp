@@ -133,12 +133,13 @@ void SetRenderEnable(CPU& c) {
         log("nvn: SetRenderEnable(%u) x%llu", cmd.n, (unsigned long long)n);
 }
 
-// SetRenderEnableConditional(cmd, NVNconditionalRenderMode, NVNbufferAddress): rendering on or off from values the
-// GPU wrote (occlusion results). Treated as "on": drawing what might have been culled is only extra work, while
-// staying off after a SetRenderEnable(false) dropped whole passes.
+// SetRenderEnableConditional(cmd, NVNconditionalRenderMode, NVNbufferAddress): mask 1/2 = EQUAL/NOT_EQUAL on the two
+// 64-bit NVNcounterData::counter values at counters[0..1]; mask 0 stays plain SetRenderEnable.
 void SetRenderEnableConditional(CPU& c) {
     Cmd cmd{Cmd::SetRenderEnable};
     cmd.n = 1;
+    cmd.mask = uint32_t(c.x[1]) + 1;
+    cmd.a[0] = c.x[2];
     record(c.x[0], cmd);
 }
 
